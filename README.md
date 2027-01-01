@@ -49,8 +49,8 @@ repository with the name `DRAWNDAY_KEY` (Settings, Secrets and variables, Action
 ## How phones get updates
 
 The app asks `https://github.com/TearTyr/DrawnDay-App/releases/latest/download/newest.json` (set in `kravo.toml`). When a newer version
-is there, a line on the start page says so; **Get it** opens the browser, which loads the APK, and Android asks
-before it installs. Each push to `main` that passes all checks puts a new version there by itself. This needs to be set up once:
+is there, a page shows once what is new (`news.txt`), and a line on the start page stays; **Get it** opens the browser, which loads the APK, and Android asks
+before it installs. Write into `news.txt` what changed, in words for users, before each push. Each push to `main` that passes all checks puts a new version there by itself. This needs to be set up once:
 
 1. A **public** repository with the name `DrawnDay-App`, with a README so that it is not empty. It holds no code, only the app.
 2. A key for it: GitHub, your picture, Settings, Developer settings, Personal access tokens, Fine-grained tokens,

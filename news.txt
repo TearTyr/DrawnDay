@@ -1,0 +1,4 @@
+Studio tools: fill, gradient, line, box, oval, lasso, wand, move and turn, symmetry
+Fixed: after the eraser, the pen erased too until you left the sheet
+Fixed: some places could not be scrolled
+Undo while a line is drawn loses no step any more

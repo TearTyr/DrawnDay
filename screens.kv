@@ -22,6 +22,11 @@ const NOW = {
 }
 const PEN = {
     open: false, kind: "Pen", brush: "Pen", color: "#2b2622", hue: 27, full: 0.21, light: 0.17, on_ring: false, steady: 15, undo: false, redo: false,
+    # What the hand does when it does not paint (TOOLS), how different a neighbor of a dot may be, whether small
+    # openings count as closed, whether all layers count, what becomes of what was chosen before, and the two halves.
+    tool: "", edge: 20, gaps: false, all: true, join: "new", twin: false,
+    # Whether a part of the sheet is chosen, and whether what was moved goes back.
+    chosen: false, back: false,
     # Which card is open, and whether the list of blends stands in the one of the layers.
     card: "", blends: false,
     # The layers from below to above, as the sheet tells them, the one in the hand, and the size.
@@ -32,6 +37,11 @@ const PEN = {
     strength: {Pencil: 70, Charcoal: 80, Pen: 100, Liner: 100, Marker: 45, Brush: 60, Airbrush: 35, Eraser: 100, Smudge: 80}
 }
 const BRUSHES = ["Pencil", "Charcoal", "Pen", "Liner", "Marker", "Brush", "Airbrush"]
+# Also the names of their symbols. "twin", "wipe" and "dropper" are done at once; the others stay in the hand.
+const TOOLS = {
+    fill: "Fill", gradient: "Gradient", line: "Line", box: "Box", oval: "Oval", lasso: "Lasso", area: "Area", wand: "Wand",
+    move: "Move", twin: "Symmetry", wipe: "Clear", dropper: "Pick color"
+}
 const OWN = "own "          # before the number of a brush of the user
 const INKS = ["#2b2622", "#7a7168", "#ffffff", "#b8391f", "#e8833a", "#f0c23c", "#6c8f3c", "#2f7d6d", "#3b78b5", "#3a3f86", "#8a4b8f", "#d98aa0", "#7c4a2b", "#e9c9a5"]
 # What a new sheet can be. Any other size can be written.
@@ -110,6 +120,22 @@ to icon(name, size = 22, color = none, thick = 1.6):
         "mirror" -> lines = [[12, 3, 12, 21], [9, 7, 3, 17, 9, 17, 9, 7], [15, 7, 21, 17, 15, 17, 15, 7]]
         "dropper" -> lines = [[14, 7, 5, 16, 4, 20, 8, 19, 17, 10], [12, 5, 19, 12], ui.curve([14, 7, 18, 1, 23, 6, 17, 10])]
         "less" -> lines = [[5, 12, 19, 12]]
+        "tools" -> lines = [[4, 4, 10, 4, 10, 10, 4, 10, 4, 4], ui.circle(17, 7, 3.3), [7, 14, 10.5, 20, 3.5, 20, 7, 14], [17, 14, 17, 20], [14, 17, 20, 17]]
+        "fill" -> lines = [[3, 12.5, 11, 4.5, 19, 12.5, 11, 20.5, 3, 12.5], [8, 2, 11, 4.5], [3.5, 12.5, 18.5, 12.5], ui.curve([21, 15.5, 23.5, 20.5, 18.5, 20.5, 21, 15.5])]
+        "gradient" -> lines = [[3.5, 4, 20.5, 4, 20.5, 20, 3.5, 20, 3.5, 4], [6, 4, 6, 20], [8.5, 4, 8.5, 20], [11.5, 4, 11.5, 20], [15.5, 4, 15.5, 20]]
+        "line" -> lines = [[6, 18, 18, 6], ui.circle(4.5, 19.5, 2), ui.circle(19.5, 4.5, 2)]
+        "box" -> lines = [[3.5, 6, 20.5, 6, 20.5, 18, 3.5, 18, 3.5, 6]]
+        "oval" -> lines = [ui.circle(12, 12, 8.5)]
+        "lasso" -> lines = [ui.curve([8, 15, 1, 13, 1, 4, 12, 4, 23, 4, 23, 15, 12, 15, 10.5, 15, 9.5, 15, 8, 15]), ui.circle(7, 16.5, 2), ui.curve([7, 18.5, 7.5, 21, 5.5, 22, 4, 22])]
+        "area" -> lines = [[4, 7, 4, 4, 7, 4], [17, 4, 20, 4, 20, 7], [20, 17, 20, 20, 17, 20], [7, 20, 4, 20, 4, 17], [10.5, 4, 13.5, 4], [10.5, 20, 13.5, 20], [4, 10.5, 4, 13.5], [20, 10.5, 20, 13.5]]
+        "wand" -> lines = [[3.5, 20.5, 13, 11], [16, 3, 16, 8], [13.5, 5.5, 18.5, 5.5], [20.5, 10.5, 20.5, 14], [18.8, 12.2, 22.2, 12.2], [9, 3.5, 9, 6.5], [7.5, 5, 10.5, 5]]
+        "move" -> lines = [[12, 3, 12, 21], [3, 12, 21, 12], [9.5, 5.5, 12, 3, 14.5, 5.5], [9.5, 18.5, 12, 21, 14.5, 18.5], [5.5, 9.5, 3, 12, 5.5, 14.5], [18.5, 9.5, 21, 12, 18.5, 14.5]]
+        "twin" -> lines = [[12, 2.5, 12, 6], [12, 10, 12, 14], [12, 18, 12, 21.5], ui.curve([8.5, 5, 1, 8, 1, 16, 8.5, 19]), ui.curve([15.5, 5, 23, 8, 23, 16, 15.5, 19])]
+        "wipe" -> lines = [[4, 4, 20, 4, 20, 20, 4, 20, 4, 4], [9, 9, 15, 15], [15, 9, 9, 15]]
+        "invert" -> lines = [ui.circle(12, 12, 8.5), [12, 3.5, 12, 20.5], [14.7, 4.5, 14.7, 19.5], [17.4, 6, 17.4, 18]]
+        "flip" -> lines = [[3, 12, 21, 12], [7, 9, 17, 3, 17, 9, 7, 9], [7, 15, 17, 21, 17, 15, 7, 15]]
+        "close" -> lines = [[6, 6, 18, 18], [18, 6, 6, 18]]
+        "gap" -> lines = [ui.curve([9, 4.5, 2, 6, 2, 18, 9, 19.5]), ui.curve([15, 4.5, 22, 6, 22, 18, 15, 19.5]), [9, 2.5, 9, 6.5], [15, 2.5, 15, 6.5]]
         "more" -> lines = [[5, 12, 19, 12], [12, 5, 12, 19]]
     end
     return ui.strokes(lines, 24, 24).width(size).height(size).color(color otherwise NOW.c.ink).set("thick", thick)
@@ -280,6 +306,9 @@ to draw_on(from):
     PEN.undo = false
     PEN.redo = false
     PEN.card = ""
+    PEN.tool = ""
+    PEN.twin = false
+    PEN.chosen = false
     PEN.layers = []
     wish("studio", {from: from, sheet: NOW.d.phone.sheet})
 end
@@ -910,6 +939,8 @@ end
 
 to show_card(name):
     PEN.sure = ""
+    # What is being moved is laid down first.
+    if PEN.tool is "move": PEN.tool = "" end
     PEN.card = ui.pick(PEN.card is name, "", name)
     PEN.blends = false
     # The list begins where the brush in the hand is.
@@ -939,16 +970,21 @@ to studio_page():
         return ui.div().width(48).height(52).label(label).key("tool {name}").chosen(on).on_press(action).children([mark, drawn])
     end
     pick_tool = when(kind, card):
-        if PEN.kind is kind:
+        # The first touch puts another tool away.
+        if PEN.kind is kind and PEN.tool is "":
             show_card(card)
         else:
             PEN.kind = kind
+            PEN.tool = ""
             PEN.card = ""
         end
     end
     drawn_ = PEN.brush
     if own_of(PEN.brush) is not none: drawn_ = own_of(PEN.brush).name end
-    drawing_ = PEN.kind is not "Eraser" and PEN.kind is not "Smudge"
+    paints = PEN.tool is ""
+    drawing_ = paints and PEN.kind is not "Eraser" and PEN.kind is not "Smudge"
+    smudging = paints and PEN.kind is "Smudge"
+    erasing = paints and PEN.kind is "Eraser"
     shade = when(on): return ui.pick(on, c.ground, c.ink) end
     # How large and how strong, as a dot in a ring.
     dot = 4 + 18 * part_of_size()
@@ -958,8 +994,8 @@ to studio_page():
     ]
     bar = ui.div().row().height(52).width(252).round(18).bg(c.ground).border(1, c.raised).pads(0, 6).children([
         tool("brush", "Brushes, now {drawn_}", drawing_, when(): pick_tool(PEN.brush, "brushes") end, icon("brush", 23, shade(drawing_)).absolute(12, 13)),
-        tool("smudge", "Smudge", PEN.kind is "Smudge", when(): pick_tool("Smudge", "size") end, icon("smudge", 23, shade(PEN.kind is "Smudge")).absolute(12, 13)),
-        tool("eraser", "Eraser", PEN.kind is "Eraser", when(): pick_tool("Eraser", "size") end, icon("eraser", 23, shade(PEN.kind is "Eraser")).absolute(12, 13)),
+        tool("smudge", "Smudge", smudging, when(): pick_tool("Smudge", "size") end, icon("smudge", 23, shade(smudging)).absolute(12, 13)),
+        tool("eraser", "Eraser", erasing, when(): pick_tool("Eraser", "size") end, icon("eraser", 23, shade(erasing)).absolute(12, 13)),
         tool("size", "Size and strength", false, when(): show_card("size") end, ui.div().absolute(0, 0).width(48).height(52).children(ring)),
         tool("color", "Color {PEN.color}", false, when(): show_card("color") end, ui.div().absolute(11, 13).width(26).height(26).round(13).bg(PEN.color).border(1.5, c.quiet))
     ])
@@ -970,14 +1006,19 @@ to studio_page():
     over = [
         beside, floating("before", "Close", act("studio_stop")).absolute(6, 6),
         floating("layers", "Layers", when(): show_card("layers") end).absolute(none, 6, 102),
+        floating(ui.pick(paints, "tools", PEN.tool), "Tools", when(): show_card("tools") end, true, ui.pick(paints, none, c.now)).absolute(none, 6, 150),
         floating("more", "More", when(): show_card("more") end).absolute(none, 6, 54),
         floating("check", "Keep", act("studio_keep"), true, c.now).absolute(none, 6, 6),
-        floating("undo", "Undo", act("undo"), PEN.undo).absolute(4, floor_ + 2),
+        floating("undo", "Undo", when():
+            if PEN.tool is "move": put_back() else: wish("undo") end
+        end, PEN.undo or PEN.tool is "move").absolute(4, floor_ + 2),
         floating("redo", "Redo", act("redo"), PEN.redo).absolute(none, floor_ + 2, 4),
         bar.absolute((w - 252) / 2, floor_)
     ]
     if PEN.card is not "" and (PEN.card is not "layers" or PEN.layers is not empty):
-        over.add({brushes: brushes_card, size: size_card, color: color_card, layers: layers_card, more: more_card, tune: tune_card}[PEN.card]().key("card {PEN.card}").enter("fade"))
+        over.add({tools: tools_card, brushes: brushes_card, size: size_card, color: color_card, layers: layers_card, more: more_card, tune: tune_card}[PEN.card]().key("card {PEN.card}").enter("fade"))
+    else:
+        over.add(tool_strip())
     end
     return ui.div().cover().key("studio").enter("cut").leave("cut_back").children([
         ui.hole("desk").cover(), ui.div().cover().key("around").aside().children(over)
@@ -1216,10 +1257,34 @@ end
 
 # --- a newer version ---
 
+# Opens by itself once for each version, and never over a drawing. The line on the start page stays.
+to newer_comes():
+    if NOW.newer is none or PEN.open or NOW.over is not none or NOW.view is not "home": return none end
+    if NOW.d.phone.newest is NOW.newer.version: return none end
+    remember({newest: NOW.newer.version})
+    NOW.over = {kind: "newer"}
+end
+
+to newer_page():
+    rows = NOW.newer.news.map(when(words): return ui.div().row().gap(14).children([icon("check", 18, NOW.c.now, 2), body(words).grow()]) end)
+    return over_page("newer", [
+        ui.div().height(18),
+        banner("NEW", "A newer version", {key: "newer", font: "name", paper: true}),
+        ui.div().grow().scroll("y").key("news").pad(SIDE).gap(18).children(joined([title("Version {NOW.newer.version}", 26)], rows)).children([
+            quiet("It installs over this one and keeps your drawings. Your browser loads the file, and Android asks before it installs.")
+        ]),
+        ui.div().row().gap(20).items("middle").pads(12, SIDE).children([plain("Later", shut).grow(), solid("Get it", get_newer).grow()])
+    ])
+end
+to get_newer():
+    shut()
+    wish("browse", NOW.newer.link)
+end
+
 to newer_line():
     if NOW.newer is none: return none end
     return ui.div().row().height(52).items("middle").children([
-        ui.text("Version {NOW.newer.version} is ready").size(15).color(NOW.c.ink).grow(), plain("Get it", when(): wish("browse", NOW.newer.link) end)
+        ui.text("Version {NOW.newer.version} is ready").size(15).color(NOW.c.ink).grow(), plain("Get it", get_newer)
     ])
 end
 
@@ -1440,6 +1505,85 @@ to layers_card():
     ])], true)
 end
 
+# --- tools ---
+
+to tools_card():
+    c = NOW.c
+    wide = card_wide()
+    side = (wide - 16) / 4
+    cells = TOOLS.keys().map(when(name):
+        on = name is PEN.tool or name is "twin" and PEN.twin
+        shade = ui.pick(on, c.now, c.ink)
+        words = TOOLS[name]
+        return ui.div().width(side).height(66).round(12).items("middle").justify("middle").gap(5).bg(ui.pick(on, c.raised, c.ground)).label(words).key("use {name}").chosen(on).on_press(when(): use_tool(name) end).children([
+            icon(name, 22, shade), ui.text(words).size(math.min(12, (side - 4) / ui.width_of(words, "plain", 1) / ui.SCREEN.text)).color(ui.pick(on, c.now, c.quiet))
+        ])
+    end)
+    rows = [0, 4, 8].map(when(i): return ui.div().row().children([cells[i], cells[i + 1], cells[i + 2], cells[i + 3]]) end)
+    return card(wide, 16 + 66 * 3, [ui.div().pad(8).children(rows)], true)
+end
+
+to use_tool(name):
+    PEN.card = ""
+    match name:
+        "wipe" -> wish("layer", {do: "wipe"})
+        "dropper" -> wish("dropper")
+        "twin" -> PEN.twin = not PEN.twin
+        default -> take_tool(name)
+    end
+end
+to take_tool(name):
+    PEN.tool = ui.pick(PEN.tool is name, "", name)
+    # Shapes are made with a brush.
+    if PEN.kind is "Eraser" or PEN.kind is "Smudge": PEN.kind = PEN.brush end
+end
+to put_back():
+    PEN.tool = ""
+    PEN.back = true
+end
+
+# What the tool in the hand asks for, and what can be done with what is chosen: over the bar.
+to tool_strip():
+    layer = when(what): return when(): wish("layer", {do: what}) end end
+    joins = when(way): return when(): PEN.join = ui.pick(PEN.join is way, "new", way) end end
+    wide = card_wide()
+    looks = PEN.tool is "fill" or PEN.tool is "wand"
+    list = []
+    if PEN.tool is "move":
+        list = [
+            symbol("mirror", "Flip sideways", true, when(): wish("flip", "x") end), symbol("flip", "Flip upside down", true, when(): wish("flip", "y") end),
+            symbol("close", "Put it back", true, put_back), symbol("check", "Lay it down", true, when(): PEN.tool = "" end, true)
+        ]
+    else:
+        if looks:
+            list.add(symbol("gap", "Close small gaps", true, when(): PEN.gaps = not PEN.gaps end, PEN.gaps))
+            list.add(symbol("layers", "Look at all layers", true, when(): PEN.all = not PEN.all end, PEN.all))
+        end
+        if PEN.tool in ["lasso", "area", "wand"]:
+            list.add(symbol("plus", "Add to it", true, joins("more"), PEN.join is "more"))
+            list.add(symbol("less", "Take away from it", true, joins("less"), PEN.join is "less"))
+        end
+        if PEN.chosen:
+            for each s in [["invert", "Choose the rest", "turn_over"], ["copy", "Copy it to a new layer", "take_out"], ["wipe", "Clear what is chosen", "wipe"], ["close", "Let go", "let_go"]]:
+                list.add(symbol(s[0], s[1], true, layer(s[2])))
+            end
+        end
+    end
+    if list is empty: return none end
+    # At most six beside each other, or they are too narrow for a finger.
+    rows = [list]
+    if length of list > 6: rows = [list.slice(0, 4), list.slice(4)] end
+    kids = rows.map(when(row): return ui.div().row().children(row) end)
+    high = 8 + 44 * length of rows
+    if looks:
+        kids = joined([ui.div().padding(8, 10, 0, 10).children([thin("Edges", "{PEN.edge}%", PEN.edge / 100, wide - 28, when(v): PEN.edge = math.round(v * 100) end)])], kids)
+        high += 60
+    else:
+        wide = math.min(wide, 8 + 52 * length of list)
+    end
+    return card(wide, high, [ui.div().pad(4).children(kids)]).key("strip")
+end
+
 to more_card():
     c = NOW.c
     wide = math.min(236, ui.SCREEN.wide - 16)
@@ -1497,7 +1641,7 @@ to screen():
     if PEN.open:
         layers.add(studio_page())
     else if NOW.over is not none:
-        layers.add({one: one_page, round: round_page, photo: photo_page, welcome: welcome_page, sheets: sheets_page}[NOW.over.kind]())
+        layers.add({one: one_page, round: round_page, photo: photo_page, welcome: welcome_page, sheets: sheets_page, newer: newer_page}[NOW.over.kind]())
     else if NOW.view is "intro":
         layers.add(intro_page())
     else:
@@ -1577,7 +1721,7 @@ to event(q):
         "studio" -> studio_says(q)
         "trouble" -> say_trouble(q.words)
         "brushes" -> brushes_came(q)
-        "newer" -> NOW.newer = {version: q.version, link: q.link}
+        "newer" -> NOW.newer = {version: q.version, link: q.link, news: q.get("news", [])}
         default -> none
     end
 end
@@ -1621,6 +1765,8 @@ end
 to back():
     if PEN.open and PEN.card is not "":
         show_card("")
+    else if PEN.open and PEN.tool is not "":
+        PEN.tool = ""
     else if PEN.open:
         wish("studio_stop")
     else if NOW.over is not none and NOW.over.kind is not "welcome":
@@ -1657,8 +1803,10 @@ to studio_says(q):
     if q.has("undo"):
         PEN.undo = q.undo
         PEN.redo = q.redo
+        PEN.chosen = q.get("chosen", false)
         for each name in ["layers", "at", "most", "sheet"]: PEN[name] = q[name] end
     end
+    if q.has("tool"): PEN.tool = q.tool end
     if q.has("color"): take_color(q.color) end
     if q.has("draft") and q.draft is not none: remember({draft: q.draft}) end
     if q.get("closed", false): PEN.open = false end
@@ -1684,6 +1832,7 @@ to answer(q):
     if NOW.view is "intro" and q.do is not "start" and NOW.time is at least NOW.intro_until: arrive() end
     if NOW.time is at least NOW.trouble_until: NOW.trouble = "" end
     if NOW.view is not "intro": remind() end
+    newer_comes()
 
     out = ui.frame(screen())
     NOW.actions = out.actions
@@ -1693,7 +1842,13 @@ to answer(q):
     out.desk = NOW.c.desk
     out.ground = NOW.c.ground
     out.dark = q.dark
-    if PEN.open: out.pen = {own: own_of(PEN.kind), kind: PEN.kind, color: PEN.color, steady: PEN.steady, size: PEN.size[PEN.kind], strength: PEN.strength[PEN.kind]} end
+    if PEN.open:
+        out.pen = {
+            own: own_of(PEN.kind), kind: PEN.kind, color: PEN.color, steady: PEN.steady, size: PEN.size[PEN.kind], strength: PEN.strength[PEN.kind],
+            tool: PEN.tool, twin: PEN.twin, back: PEN.back, how: {edge: PEN.edge, gaps: PEN.gaps, all: PEN.all, join: PEN.join}
+        }
+    end
+    PEN.back = false
     if q.do is "start": out.motions = look.MOTIONS end
     # When to ask again by itself, if ever.
     wait = 0
@@ -1772,6 +1927,45 @@ test "sheets of any size, and their layers":
     PEN.open = false
 end
 
+test "tools that do not paint by hand":
+    told("start", {opened: ""})
+    PEN.open = true
+    PEN.card = ""
+    PEN.layers = []
+    PEN.kind = "Eraser"
+    told("size")
+    press("Tools")
+    f = press("use fill")
+    # The eraser makes no shapes, so the brush comes back.
+    assert f.pen.tool is "fill" and f.pen.kind is PEN.brush
+    told("slide", {id: "Edges", part: 0.5, first: true})
+    f = press("Close small gaps")
+    assert f.pen.how is {edge: 50, gaps: true, all: true, join: "new"}, "{f.pen.how}"
+    # With everything that a wand can do there are two rows, and each symbol keeps its room.
+    press("Tools")
+    press("use wand")
+    f = told("studio", {undo: true, redo: false, chosen: true, at: 1, most: 9, sheet: [800, 2000], layers: []})
+    for each name in ["Look at all layers", "Add to it", "Take away from it", "Choose the rest", "Copy it to a new layer", "Clear what is chosen", "Let go"]: assert name in spoken(f), name end
+    assert press("Add to it").pen.how.join is "more"
+    assert press("Add to it").pen.how.join is "new"
+    assert press("Let go").wishes is [["layer", {do: "let_go"}]]
+    # What was moved goes back with "Undo", and is laid down by any other tool.
+    press("Tools")
+    press("use move")
+    assert press("Flip sideways").wishes is [["flip", "x"]]
+    f = press("Undo")
+    assert f.pen.tool is "" and f.pen.back and f.wishes is []
+    assert told("size").pen.back is false
+    press("Tools")
+    press("use move")
+    f = press("tool brush")
+    assert f.pen.tool is "" and not f.pen.back and PEN.card is ""
+    press("Tools")
+    press("use line")
+    assert told("back").pen.tool is "" and PEN.open
+    PEN.open = false
+end
+
 test "colors go to three numbers and back":
     for each at in [[1, 0, 0], [0, 2, 90], [-1, 0, 180], [0, -1, 270], [1, 1, 45], [1, -1, 315]]: assert math.abs(angle_of(at[0], at[1]) - at[2]) < 0.1, "{at}" end
     for each color in ["#b8391f", "#2f7d6d", "#3a3f86", "#ffffff", "#000000", "#7a7168", "#ff00ff"]:
@@ -1825,10 +2019,13 @@ test "the user's own brushes":
     press("Delete these brushes for ever?")
     assert PEN.mine is empty
     PEN.open = false
-    f = told("newer", {version: "9.9.9", link: "https://github.com/TearTyr/x"})
+    f = told("newer", {version: "9.9.9", link: "https://github.com/TearTyr/x", news: ["Undo is faster"]})
     if NOW.view is "intro": arrive() end
     go("home")
-    told("size")
+    # What is new is shown once; after that only a line says so.
+    assert "Undo is faster" in spoken(told("size"))
+    press("Later")
+    assert not ("Undo is faster" in spoken(told("size")))
     assert press("Get it").wishes is [["browse", "https://github.com/TearTyr/x"]]
     NOW.newer = none
 end

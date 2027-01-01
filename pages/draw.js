@@ -1,4 +1,4 @@
-// The sheet of the studio: its layers, five tools, pressure, two fingers to move and zoom.
+// The sheet of the studio: its layers, brushes and tools, pressure, two fingers to move and zoom.
 // What stands around it, and which pen is taken, is decided by the program (screens.kv).
 "use strict"
 
@@ -28,6 +28,13 @@ const studio = (() => {
   let layers, at = 0, last_id = 0
   let stroke, before, mix, view, kind = "Pen", color = "#2b2622", changed, opened = false, ready = false, room = null, say = () => {}
   let drawing = null, pen_seen = false
+  // What the hand does when it does not paint (TOOLS below), and how: {edge, gaps, all, join}.
+  let tool = "", how = {}
+  let twin = false               // each stroke is made a second time on the other half
+  let chosen = null              // a mask as large as the sheet: only there something changes
+  // What is being moved: {piece, box, at, from}. Until it is laid down, `before` is the layer without it.
+  let lifted = null
+  const grips = new Map()        // the fingers on it, on the sheet: {from, to}
   const fingers = new Map()
   let past = [], future = []
 
@@ -41,10 +48,11 @@ const studio = (() => {
   const held_layer = () => layers.find(l => l.id === at)
   // shortcut: each layer is kept whole, about 400 MB at most; in tiles when that is too few layers.
   const most = () => Math.max(2, Math.min(50, Math.floor(4e8 / (WIDTH * HEIGHT * 4)) - 4))
-  const desk = document.createElement("div"), sheet = document.createElement("canvas")
-  desk.append(sheet)
+  const desk = document.createElement("div"), sheet = document.createElement("canvas"), lines = document.createElement("canvas")
+  desk.append(sheet, lines)
   Object.assign(desk.style, { position: "absolute", inset: 0, touchAction: "none" })
   Object.assign(sheet.style, { position: "absolute", left: 0, top: 0, transformOrigin: "0 0", background: PAPER })
+  Object.assign(lines.style, { position: "absolute", left: 0, top: 0, pointerEvents: "none", display: "none" })
   const shown = sheet.getContext("2d")
 
   // --- what is seen ---
@@ -73,9 +81,9 @@ const studio = (() => {
       if (!l.clip) base = l
       const cut = l.clip && base
       if (!l.on || cut && !base.on) continue
-      const live = drawing && l.id === at && !KINDS[kind].direct
+      const live = drawing && l.id === at && !KINDS[kind].direct && !TOOLS[drawing.tool]?.blind, up = lifted && l.id === at
       // shortcut: what is cut by a layer follows a stroke on that layer only when it ends.
-      const from = live || cut ? mixed(l, r, live, cut && base) : l.pad
+      const from = live || cut || up ? mixed(l, r, live, cut && base) : l.pad
       shown.globalAlpha = l.strength / 100
       shown.globalCompositeOperation = l.blend
       copy(shown, from, r)
@@ -90,7 +98,16 @@ const studio = (() => {
     pen.rect(...r)
     pen.clip()
     pen.clearRect(...r)
-    copy(pen, l.pad, r)
+    const up = lifted && l.id === at
+    copy(pen, up ? before : l.pad, r)
+    if (up) {
+      pen.save()
+      pen.imageSmoothingQuality = "high"
+      const { a, b, c, d, e, f } = lifted.at
+      pen.transform(a, b, c, d, e, f)
+      pen.drawImage(lifted.piece, 0, 0)
+      pen.restore()
+    }
     if (live) put(pen, r, l)
     if (base) {
       pen.globalCompositeOperation = "destination-in"
@@ -115,13 +132,17 @@ const studio = (() => {
 
   function put(pen, r, l) {
     pen.save()
-    pen.globalAlpha = KINDS[kind].strength / 100
+    const flat = drawing?.tool === "gradient"
+    pen.globalAlpha = flat ? 1 : KINDS[kind].strength / 100
     if (l.lock) pen.globalCompositeOperation = "source-atop"
-    else if (KINDS[kind].under) pen.globalCompositeOperation = "multiply"
-    else if (kind === "Own") pen.globalCompositeOperation = own.blend
+    else if (!flat && KINDS[kind].under) pen.globalCompositeOperation = "multiply"
+    else if (!flat && kind === "Own") pen.globalCompositeOperation = own.blend
+    // Said each time: the layer still has the way of the eraser, if that was on it last.
+    else pen.globalCompositeOperation = "source-over"
     let from = stroke
-    if (drawing?.paper) {
-      // The stroke, and only where the paper lets it through.
+    const paper = !flat && drawing?.paper
+    if (paper || chosen) {
+      // The stroke, and only where the paper lets it through and where something may change.
       const c = before.getContext("2d")
       c.save()
       c.beginPath()
@@ -130,8 +151,11 @@ const studio = (() => {
       c.clearRect(...r)
       copy(c, stroke, r)
       c.globalCompositeOperation = "destination-in"
-      c.fillStyle = drawing.paper
-      c.fillRect(...r)
+      if (paper) {
+        c.fillStyle = paper
+        c.fillRect(...r)
+      }
+      if (chosen) copy(c, chosen, r)
       c.restore()
       from = before
     }
@@ -165,7 +189,78 @@ const studio = (() => {
     hold(p, x, y)
   }
 
-  const move = () => { sheet.style.transform = `translate(${view.x}px, ${view.y}px) rotate(${view.r}rad) scale(${view.s * view.f}, ${view.s})` }
+  const move = () => {
+    sheet.style.transform = `translate(${view.x}px, ${view.y}px) rotate(${view.r}rad) scale(${view.s * view.f}, ${view.s})`
+    guides()
+  }
+
+  // --- the lines over the sheet: what is chosen, the middle, what is being moved ---
+
+  let guiding = false
+  function guides() {
+    if (guiding) return
+    guiding = true
+    requestAnimationFrame(() => {
+      guiding = false
+      draw_guides()
+    })
+  }
+  // They stand in the points of the screen, so that they are as thin at every size of the sheet.
+  function draw_guides() {
+    const d = devicePixelRatio, path = drawing && TOOLS[drawing.tool]?.path, on = opened && room && view && (chosen || lifted || twin || path)
+    lines.style.display = on ? "" : "none"
+    const wide = on ? Math.round(room[2] * d) : 0, high = on ? Math.round(room[3] * d) : 0
+    // A new size empties it, and nothing at all needs no memory.
+    lines.width = wide
+    lines.height = high
+    if (!on) return
+    Object.assign(lines.style, { width: room[2] + "px", height: room[3] + "px" })
+    const pen = lines.getContext("2d"), home = new DOMMatrix().scale(d).translate(view.x, view.y).rotate(view.r * 180 / Math.PI).scale(view.s * view.f, view.s)
+    if (chosen && !lifted) {
+      // The edge of a mask is what it covers when it is pushed to all sides, without itself.
+      for (let i = 0; i < 8; i++) {
+        pen.setTransform(new DOMMatrix().translate(1.5 * d * Math.cos(i * Math.PI / 4), 1.5 * d * Math.sin(i * Math.PI / 4)).multiply(home))
+        pen.drawImage(chosen, 0, 0)
+      }
+      pen.setTransform(home)
+      pen.globalCompositeOperation = "destination-out"
+      pen.drawImage(chosen, 0, 0)
+      pen.resetTransform()
+      pen.globalCompositeOperation = "source-in"
+      pen.fillStyle = dashes(pen, d)
+      pen.fillRect(0, 0, wide, high)
+      pen.globalCompositeOperation = "source-over"
+    }
+    const line = (points, closed, by = home) => {
+      pen.setTransform(by)
+      pen.beginPath()
+      for (const p of points) pen.lineTo(...p)
+      if (closed) pen.closePath()
+      pen.resetTransform()
+      for (const [wide, color, dash] of [[3, "#ffffffc0", []], [1.5, "#1a1014", [6 * d, 5 * d]]]) {
+        pen.lineWidth = wide * d / 2
+        pen.strokeStyle = color
+        pen.setLineDash(dash)
+        pen.stroke()
+      }
+    }
+    if (twin) line([[WIDTH / 2, 0], [WIDTH / 2, HEIGHT]])
+    if (path) line(path(drawing), true)
+    if (lifted) line(corners(lifted.box), true, home.multiply(lifted.at))
+  }
+  function dashes(pen, d) {
+    const n = Math.round(8 * d), c = new OffscreenCanvas(n, n), p = c.getContext("2d")
+    p.fillStyle = "#fff"
+    p.fillRect(0, 0, n, n)
+    p.strokeStyle = "#1a1014"
+    p.lineWidth = n * 0.35
+    for (const x of [-n, 0, n]) {
+      p.moveTo(x - n, 2 * n)
+      p.lineTo(x + 2 * n, -n)
+    }
+    p.stroke()
+    return pen.createPattern(c, "repeat")
+  }
 
   // --- the stroke ---
 
@@ -294,21 +389,26 @@ const studio = (() => {
     return c
   }
 
+  // shortcut: a tip that is not the same on both sides is not turned over on the other half; when a brush shows it.
   function stamp(x, y, pressure) {
+    print_one(x, y, pressure, drawing.way, 0)
+    if (twin) print_one(WIDTH - x, y, pressure, Math.PI - drawing.way, 1)
+  }
+  function print_one(x, y, pressure, way, side) {
     const k = KINDS[kind], rubber = kind === "Eraser"
     if (kind === "Own") {
       const far = reach(own, k.size), box = [x - far, y - far, x + far, y + far]
       drawing.box = with_(drawing.box, box)
       drawing.fresh = with_(drawing.fresh, box)
       drawing.printed = true
-      return print(stroke.getContext("2d"), drawing.prints, own, k.size, x, y, pressure, drawing.way)
+      return print(stroke.getContext("2d"), drawing.prints, own, k.size, x, y, pressure, way)
     }
     const pen = (k.direct ? held_layer().pad : stroke).getContext("2d")
     const r = Math.max(0.6, k.size / 2 * (k.thin + (1 - k.thin) * pressure))
     const box = [x - r - 2, y - r - 2, x + r + 2, y + r + 2]
     drawing.box = with_(drawing.box, box)
     drawing.fresh = with_(drawing.fresh, box)
-    if (kind === "Smudge") return smudge(pen, x, y, r)
+    if (kind === "Smudge") return smudge(pen, x, y, r, side)
     pen.globalCompositeOperation = rubber ? "destination-out" : "source-over"
     pen.globalAlpha = 1
     pen.fillStyle = drawing.fill
@@ -323,29 +423,41 @@ const studio = (() => {
     } else if (rubber) {
       pen.globalAlpha = k.strength / 100
     }
+    if (rubber && chosen) {
+      // Only what is chosen goes.
+      const size = Math.ceil(k.size) + 4, left = Math.round(x - size / 2), top = Math.round(y - size / 2), tip = drawing.tip ??= new OffscreenCanvas(size, size).getContext("2d")
+      tip.globalCompositeOperation = "copy"
+      tip.drawImage(chosen, -left, -top)
+      tip.globalCompositeOperation = "destination-in"
+      tip.beginPath()
+      tip.arc(x - left, y - top, r, 0, 7)
+      tip.fill()
+      return pen.drawImage(tip.canvas, left, top)
+    }
     pen.beginPath()
     pen.arc(x, y, r, 0, 7)
     pen.fill()
   }
 
   // Takes what was under the last print, soft at its edge, and lays it here.
-  function smudge(pen, x, y, r) {
-    const d = drawing, size = Math.ceil(r * 2)
-    if (d.from) {
+  function smudge(pen, x, y, r, side) {
+    const last = (drawing.last ??= [])[side], d = drawing, size = Math.ceil(r * 2)
+    if (last) {
       const tip = d.tip ??= new OffscreenCanvas(size, size).getContext("2d")
       tip.globalCompositeOperation = "copy"
-      tip.drawImage(held_layer().pad, d.from[0] - r, d.from[1] - r, size, size, 0, 0, size, size)
+      tip.drawImage(held_layer().pad, last[0] - r, last[1] - r, size, size, 0, 0, size, size)
       const ring = tip.createRadialGradient(r, r, r * 0.4, r, r, r)
       ring.addColorStop(0, "#000")
       ring.addColorStop(1, "#0000")
       tip.fillStyle = ring
       tip.globalCompositeOperation = "destination-in"
       tip.fillRect(0, 0, size, size)
+      if (chosen) tip.drawImage(chosen, r - x, r - y)
       pen.globalAlpha = KINDS.Smudge.strength / 100
       pen.globalCompositeOperation = held_layer().lock ? "source-atop" : "source-over"
       pen.drawImage(tip.canvas, x - r, y - r)
     }
-    d.from = [x, y]
+    d.last[side] = [x, y]
   }
 
   // Shows what the last points added.
@@ -399,6 +511,10 @@ const studio = (() => {
       if (early !== mine) return
       early = null
       if (!ready) return
+      if (tool === "move") {
+        if (!mine.ended) grip(mine.points.at(-1))
+        return
+      }
       begin(event)
       if (!drawing) return
       trace(mine.points.slice(1))
@@ -408,18 +524,21 @@ const studio = (() => {
 
   function begin(event) {
     const l = held_layer()
-    if (!l.on) return say({ trouble: `${l.name} is hidden. Show it, or choose another one.` })
+    if (!l.on && !TOOLS[tool]?.join) return say({ trouble: `${l.name} is hidden. Show it, or choose another one.` })
     const [x, y] = point(event), p = pressure(event)
     if (KINDS[kind].direct) {
       clear(before)
       before.getContext("2d").drawImage(l.pad, 0, 0)
     }
-    drawing = { id: event.pointerId, x, y, p, mx: x, my: y, left: 0, box: nothing(), fresh: nothing(), fill: color, was: [event.clientX, event.clientY, event.timeStamp], end: [x, y], from_x: event.clientX, from_y: event.clientY }
+    drawing = { id: event.pointerId, x, y, p, mx: x, my: y, left: 0, box: nothing(), fresh: nothing(), fill: color, was: [event.clientX, event.clientY, event.timeStamp], end: [x, y], way: 0, from_x: event.clientX, from_y: event.clientY }
     if (KINDS[kind].grain) drawing.fill = grain()
     if (kind === "Own") {
-      drawing.way = 0
       drawing.prints = prints_of(own, KINDS.Own.size, color)
       drawing.paper = paper_of(own, before.getContext("2d"))
+    }
+    if (tool) {
+      Object.assign(drawing, { tool, points: [[x, y]], way: 0 })
+      return
     }
     // A tip that turns with the line waits until the line has a way.
     if (kind !== "Own" || !own.follow) stamp(x, y, p)
@@ -449,8 +568,24 @@ const studio = (() => {
     past = past.slice(first + 1)
   }
 
+  // `r` of the layer was changed, and `old` is how it was. `more` changes what else belongs to this step.
+  function can_go_back(l, r, old, more = () => {}) {
+    step(r[2] * r[3] * 4, () => {
+      const now = part(l.pad, r), pen = l.pad.getContext("2d")
+      pen.globalAlpha = 1
+      pen.globalCompositeOperation = "source-over"
+      pen.clearRect(...r)
+      pen.drawImage(old, r[0], r[1])
+      old = now
+      l.seen.now++
+      more()
+      show_soon([r[0], r[1], r[0] + r[2], r[1] + r[3]])
+    })
+    l.seen.now++
+  }
+
   function go_back(from, to) {
-    if (drawing || !from.length) return
+    if (drawing || lifted || !from.length) return
     const s = from.pop()
     s.swap()
     to.push(s)
@@ -472,10 +607,10 @@ const studio = (() => {
   }
 
   function change({ do: what, ...more }) {
-    if (!ready || drawing) return
+    if (!ready || drawing || lifted) return
     const i = layers.findIndex(l => l.id === at), l = layers[i], full = layers.length >= most()
     const put_in = (at, count, ...new_) => layers.toSpliced(at, count, ...new_)
-    if ((what === "add" || what === "copy") && full) return say({ trouble: `A sheet of ${WIDTH} × ${HEIGHT} has room for ${most()} layers on this phone.` })
+    if (["add", "copy", "take_out"].includes(what) && full) return say({ trouble: `A sheet of ${WIDTH} × ${HEIGHT} has room for ${most()} layers on this phone.` })
     if (what === "pick") {
       at = more.id
       said()
@@ -489,12 +624,31 @@ const studio = (() => {
     } else if (what === "copy") {
       const new_ = fresh(l.name + " copy", { ...l, name: l.name + " copy", id: ++last_id, pad: part(l.pad, all()), seen: { now: 0 } })
       arrange(put_in(i + 1, 0, new_), new_.id)
+    } else if (what === "take_out" && chosen) {
+      // A copy of what is chosen, on a layer of its own.
+      const new_ = fresh(l.name + " copy", { blend: l.blend, strength: l.strength }), pen = new_.pad.getContext("2d")
+      pen.drawImage(l.pad, 0, 0)
+      pen.globalCompositeOperation = "destination-in"
+      pen.drawImage(chosen, 0, 0)
+      pen.globalCompositeOperation = "source-over"
+      arrange(put_in(i + 1, 0, new_), new_.id)
     } else if (what === "remove" && layers.length > 1) {
       arrange(put_in(i, 1), layers[i === 0 ? 1 : i - 1].id)
     } else if (what === "up" && i + 1 < layers.length) {
       arrange(put_in(i, 2, layers[i + 1], l), at)
     } else if (what === "down" && i > 0) {
       arrange(put_in(i - 1, 2, l, layers[i - 1]), at)
+    } else if (what === "wipe") {
+      paint(l, whole(chosen && content_of(chosen) || all()), wipe)
+    } else if (what === "let_go") {
+      choose(() => {}, "new")
+    } else if (what === "turn_over" && chosen) {
+      const old = chosen
+      choose(pen => {
+        pen.fillRect(0, 0, WIDTH, HEIGHT)
+        pen.globalCompositeOperation = "destination-out"
+        pen.drawImage(old, 0, 0)
+      }, "new")
     } else if (what === "merge" && i > 0) {
       const low = layers[i - 1]
       if (!l.on || !low.on) return say({ trouble: "Show both layers first." })
@@ -512,29 +666,29 @@ const studio = (() => {
   function end() {
     const d = drawing
     if (!d) return
-    // The curve ends in the middle before the last point; this goes the rest of the way.
-    go(...d.end, d.p)
-    go(...d.end, d.p)
-    if (kind === "Own" && !d.printed) stamp(...d.end, d.p)
+    if (d.tool) {
+      if (TOOLS[d.tool].blind) {
+        drawing = null
+        TOOLS[d.tool].end(d)
+        if (next_pen) take(next_pen)
+        return guides()
+      }
+      finish_shape(d)
+    } else {
+      // The curve ends in the middle before the last point; this goes the rest of the way.
+      go(...d.end, d.p)
+      go(...d.end, d.p)
+      if (kind === "Own" && !d.printed) stamp(...d.end, d.p)
+    }
     const r = whole(d.box)
     if (r[2] > 0 && r[3] > 0) {
       const l = held_layer()
-      let other = part(KINDS[kind].direct ? before : l.pad, r)
+      const other = part(KINDS[kind].direct ? before : l.pad, r)
       if (!KINDS[kind].direct) {
         put(l.pad.getContext("2d"), r, l)
         stroke.getContext("2d").clearRect(...r)
       }
-      step(r[2] * r[3] * 4, () => {
-        const now = part(l.pad, r), pen = l.pad.getContext("2d")
-        pen.globalAlpha = 1
-        pen.globalCompositeOperation = "source-over"
-        pen.clearRect(...r)
-        pen.drawImage(other, r[0], r[1])
-        other = now
-        l.seen.now++
-        show_soon(d.box)
-      })
-      l.seen.now++
+      can_go_back(l, r, other)
     }
     drawing = null
     if (next_pen) take(next_pen)
@@ -558,6 +712,256 @@ const studio = (() => {
     } else stroke.getContext("2d").clearRect(...r)
     if (next_pen) take(next_pen)
     show_soon(box)
+    guides()
+  }
+
+  // --- tools that do not paint by hand ---
+
+  const corners = ([a, b, c, d]) => [[a, b], [c, b], [c, d], [a, d]]
+  const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
+  const first_last = d => [...d.points[0], ...d.end]
+  // `blind`: nothing of it is on the layer while the finger moves. `path`: what is seen then.
+  // `outline`: the brush goes along it at the end. `join`: it changes what is chosen.
+  const TOOLS = {
+    line: { outline: d => [d.points[0], d.end] },
+    box: { outline: d => [...corners(first_last(d)), d.points[0]] },
+    oval: {
+      outline: d => {
+        const [a, b, u, v] = first_last(d), n = 120
+        return Array.from({ length: n + 1 }, (_, i) => [(a + u) / 2 + (u - a) / 2 * Math.cos(i / n * 2 * Math.PI), (b + v) / 2 + (v - b) / 2 * Math.sin(i / n * 2 * Math.PI)])
+      },
+    },
+    gradient: {},
+    lasso: { blind: true, join: true, path: d => d.points, end: d => choose_path(d.points, d) },
+    area: { blind: true, join: true, path: d => corners(first_last(d)), end: d => choose_path(corners(first_last(d)), d) },
+    wand: { blind: true, join: true, end: d => look_around(d.points[0], (mask, box) => choose(pen => pen.drawImage(mask, box[0], box[1]))) },
+    fill: { blind: true, end: d => look_around(d.points[0], pour) },
+  }
+
+  function stretch(events) {
+    const d = drawing
+    for (const e of events) d.points.push(d.end = point(e))
+    if (TOOLS[d.tool].blind) return guides()
+    const old = d.box, pen = stroke.getContext("2d")
+    clear(stroke)
+    pen.globalCompositeOperation = "source-over"
+    pen.globalAlpha = 1
+    if (d.tool === "gradient") {
+      d.box = all()
+      pen.fillStyle = pen.createLinearGradient(...first_last(d))
+      pen.fillStyle.addColorStop(0, color)
+      pen.fillStyle.addColorStop(1, color + "00")
+      pen.fillRect(0, 0, WIDTH, HEIGHT)
+    } else {
+      // A plain line for now: the brush itself goes along it when the finger leaves.
+      const points = TOOLS[d.tool].outline(d), size = KINDS[kind].size
+      pen.lineWidth = size
+      pen.lineJoin = pen.lineCap = "round"
+      pen.strokeStyle = color
+      pen.beginPath()
+      points.forEach(([x, y], i) => i ? pen.lineTo(x, y) : pen.moveTo(x, y))
+      if (twin) points.forEach(([x, y], i) => i ? pen.lineTo(WIDTH - x, y) : pen.moveTo(WIDTH - x, y))
+      pen.stroke()
+      d.box = box_of(twin ? points.concat(points.map(([x, y]) => [WIDTH - x, y])) : points, size)
+    }
+    show_soon(with_(old, d.box))
+  }
+  const box_of = (points, more = 2) => points.reduce((b, [x, y]) => with_(b, [x - more, y - more, x + more, y + more]), nothing())
+
+  function finish_shape(d) {
+    if (d.tool === "gradient") return
+    const old = d.box, points = TOOLS[d.tool].outline(d), by = Math.max(0.7, KINDS[kind].size * KINDS[kind].step)
+    clear(stroke)
+    d.box = nothing()
+    // Only touched: no shape.
+    if (far(d.points[0], d.end) > 3) {
+      let left = 0
+      for (let i = 1; i < points.length; i++) {
+        const [a, b] = [points[i - 1], points[i]], long = far(a, b)
+        d.way = Math.atan2(b[1] - a[1], b[0] - a[0])
+        for (; left < long; left += by) stamp(a[0] + (b[0] - a[0]) * left / long, a[1] + (b[1] - a[1]) * left / long, 1)
+        left -= long
+      }
+    }
+    show_soon(old)
+  }
+
+  // --- what is chosen ---
+
+  // `draw` paints what is chosen now; `how.join` says what becomes of what was chosen before.
+  function choose(draw, join = how.join) {
+    const mask = canvas(), pen = mask.getContext("2d")
+    if (chosen && join !== "new") pen.drawImage(chosen, 0, 0)
+    if (join === "less") pen.globalCompositeOperation = "destination-out"
+    draw(pen)
+    chosen = content_of(mask) && mask
+    guides()
+    said()
+  }
+  function choose_path(points, d) {
+    // A touch without a way lets go of what was chosen.
+    const [a, b, u, v] = box_of(d.points, 0)
+    if (Math.max(u - a, v - b) * view.s < 6) {
+      if (how.join === "new") choose(() => {})
+      return
+    }
+    choose(pen => {
+      pen.beginPath()
+      for (const p of points) pen.lineTo(...p)
+      pen.fill()
+    })
+  }
+
+  // Where something is on a canvas, a little larger, or null. Seen on a smaller picture of it, as
+  // to read a whole sheet stops everything for a moment.
+  function content_of(c) {
+    const s = Math.min(1, 1024 / Math.max(WIDTH, HEIGHT)), wide = Math.ceil(WIDTH * s), high = Math.ceil(HEIGHT * s)
+    const pen = new OffscreenCanvas(wide, high).getContext("2d", { willReadFrequently: true })
+    pen.imageSmoothingQuality = "high"
+    pen.drawImage(c, 0, 0, wide, high)
+    const data = pen.getImageData(0, 0, wide, high).data
+    let b = [wide, high, -1, -1]
+    for (let i = 3, n = 0; i < data.length; i += 4, n++) if (data[i]) b = with_(b, [n % wide, Math.floor(n / wide), n % wide, Math.floor(n / wide)])
+    return b[2] < 0 ? null : [Math.max(0, (b[0] - 1) / s), Math.max(0, (b[1] - 1) / s), Math.min(WIDTH, (b[2] + 2) / s), Math.min(HEIGHT, (b[3] + 2) / s)]
+  }
+
+  // --- what is like the dot under the finger ---
+
+  const ask_region = errands("region.js")
+  let looking = Promise.resolve()
+  function look_around([x, y], then) {
+    x = Math.floor(x)
+    y = Math.floor(y)
+    if (x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT) return
+    const { edge, gaps, all: see_all } = how, l = held_layer(), mine = sheet.width + " " + opened, ink = color
+    // One after another: the second touch sees what the first one filled.
+    looking = looking.then(async () => {
+      if (!layers?.some(n => n.pad === l.pad)) return
+      if (see_all) show()
+      const image = await createImageBitmap(see_all ? sheet : l.pad)
+      const { mask, box } = await ask_region({ image, x, y, edge: edge * 2.55, gap: gaps ? Math.round(Math.max(WIDTH, HEIGHT) / 250) : 0 }, [image])
+      const now = layers?.find(n => n.pad === l.pad)
+      if (mask && now && mine === sheet.width + " " + opened && !lifted) then(mask, box, now, ink)
+    }).catch(error => say({ trouble: error.message }))
+  }
+  function pour(mask, box, l, ink) {
+    const c = new OffscreenCanvas(box[2], box[3]), pen = c.getContext("2d")
+    pen.drawImage(mask, 0, 0)
+    pen.globalCompositeOperation = "source-in"
+    pen.fillStyle = ink
+    pen.fillRect(0, 0, box[2], box[3])
+    pen.globalCompositeOperation = "destination-in"
+    if (chosen) pen.drawImage(chosen, -box[0], -box[1])
+    paint(l, box, to => {
+      to.globalCompositeOperation = l.lock ? "source-atop" : "source-over"
+      to.drawImage(c, box[0], box[1])
+    })
+  }
+  // Something that is done to a layer at once, as one step.
+  function paint(l, r, draw) {
+    const old = part(l.pad, r), pen = l.pad.getContext("2d")
+    pen.save()
+    pen.globalAlpha = 1
+    draw(pen)
+    pen.restore()
+    can_go_back(l, r, old)
+    show_soon([r[0], r[1], r[0] + r[2], r[1] + r[3]])
+    said()
+  }
+  function wipe(pen) {
+    pen.globalCompositeOperation = "destination-out"
+    if (chosen) pen.drawImage(chosen, 0, 0)
+    else pen.fillRect(0, 0, WIDTH, HEIGHT)
+  }
+
+  // --- to move, turn and scale ---
+
+  function lift() {
+    const l = held_layer(), piece = canvas(), pen = piece.getContext("2d")
+    pen.drawImage(l.pad, 0, 0)
+    if (chosen) {
+      pen.globalCompositeOperation = "destination-in"
+      pen.drawImage(chosen, 0, 0)
+    }
+    const box = l.on && content_of(piece)
+    if (!box) {
+      say({ trouble: l.on ? `There is nothing to move here on ${l.name}.` : `${l.name} is hidden. Show it, or choose another one.` })
+      return say({ tool: "" })
+    }
+    const rest = before.getContext("2d")
+    clear(before)
+    if (chosen) {
+      rest.save()
+      rest.drawImage(l.pad, 0, 0)
+      wipe(rest)
+      rest.restore()
+    }
+    lifted = { piece, box, at: new DOMMatrix(), from: new DOMMatrix() }
+    guides()
+  }
+  const place_of = () => box_of(corners(lifted.box).map(([x, y]) => lifted.at.transformPoint({ x, y })).map(p => [p.x, p.y]))
+  function lay_at(m) {
+    const old = place_of()
+    lifted.at = m
+    show_soon(with_(old, place_of()))
+    guides()
+  }
+  function put_down(keep) {
+    const l = held_layer(), { at: m } = lifted
+    grips.clear()
+    if (keep && !m.isIdentity) {
+      const r = whole(all()), old = part(l.pad, r), pen = l.pad.getContext("2d")
+      let other = chosen
+      mixed(l, r)
+      pen.globalAlpha = 1
+      pen.globalCompositeOperation = "copy"
+      pen.drawImage(mix, 0, 0)
+      pen.globalCompositeOperation = "source-over"
+      if (chosen) {
+        // What is chosen goes with it.
+        const mask = canvas(), to = mask.getContext("2d")
+        to.setTransform(m)
+        to.drawImage(chosen, 0, 0)
+        chosen = mask
+      }
+      can_go_back(l, r, old, () => {
+        [chosen, other] = [other, chosen]
+        guides()
+      })
+    }
+    lifted = null
+    show_soon(all())
+    guides()
+    said()
+  }
+  // Around its middle, as it is seen.
+  function flip(way) {
+    if (!lifted) return
+    const [a, b, c, d] = place_of(), x = (a + c) / 2, y = (b + d) / 2
+    lay_at(new DOMMatrix().translate(x, y).scale(way === "x" ? -1 : 1, way === "x" ? 1 : -1).translate(-x, -y).multiply(lifted.at))
+    regrip()
+  }
+  function grip(event) {
+    const p = point(event)
+    grips.set(event.pointerId, { from: p, to: p })
+    regrip()
+  }
+  function regrip() {
+    if (!lifted) return
+    lifted.from = lifted.at
+    for (const g of grips.values()) g.from = g.to
+  }
+  // One finger moves it. Two also turn and scale it, and it stays under them.
+  function pull() {
+    if (!lifted) return
+    const [a, b] = grips.values(), m = new DOMMatrix()
+    if (!b) m.translateSelf(a.to[0] - a.from[0], a.to[1] - a.from[1])
+    else {
+      const middle = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], way = (p, q) => Math.atan2(q[1] - p[1], q[0] - p[0])
+      const s = Math.max(0.02, far(a.to, b.to) / Math.max(1, far(a.from, b.from))), [x, y] = middle(a.from, b.from)
+      m.translateSelf(...middle(a.to, b.to)).rotateSelf((way(a.to, b.to) - way(a.from, b.from)) * 180 / Math.PI).scaleSelf(s).translateSelf(-x, -y)
+    }
+    lay_at(m.multiply(lifted.from))
   }
 
   // --- fingers ---
@@ -585,6 +989,7 @@ const studio = (() => {
     if (!ready) return
     desk.setPointerCapture(event.pointerId)
     if (event.pointerType === "pen") pen_seen = true
+    if (tool === "move" && !choosing()) return grip(event)
     if (event.pointerType === "touch") {
       fingers.set(event.pointerId, [event.clientX, event.clientY])
       if (fingers.size > 1) taps = { many: fingers.size, until: taps?.until ?? event.timeStamp + 300, from: new Map(fingers) }
@@ -602,13 +1007,18 @@ const studio = (() => {
       return pick_color(event)
     }
     begin_when_ready(event)
-    if (event.pointerType === "touch") hold_still = setTimeout(() => {
+    if (event.pointerType === "touch" && !tool) hold_still = setTimeout(() => {
       forget()
       pick_color(event)
     }, 550)
   }
   desk.onpointermove = event => {
     if (fingers.has(event.pointerId)) fingers.set(event.pointerId, [event.clientX, event.clientY])
+    const held_by = grips.get(event.pointerId)
+    if (held_by) {
+      held_by.to = point(event)
+      return pull()
+    }
     const from = taps?.from.get(event.pointerId)
     if (from && Math.hypot(event.clientX - from[0], event.clientY - from[1]) > 12) taps.until = 0
     if (held && fingers.size === 2) {
@@ -629,6 +1039,7 @@ const studio = (() => {
     trace(event.getCoalescedEvents?.() ?? [event])
   }
   function trace(events) {
+    if (drawing.tool) return stretch(events)
     // The line hangs on a rope behind the finger, so a hand that shakes does not show.
     const rope = steady * 0.6 / view.s
     for (const e of events) {
@@ -641,6 +1052,7 @@ const studio = (() => {
   // drawn until then stays, and "Undo" takes it back.
   desk.onpointerup = desk.onpointercancel = event => {
     fingers.delete(event.pointerId)
+    if (grips.delete(event.pointerId)) regrip()
     clearTimeout(hold_still)
     if (fingers.size < 2) held = null
     if (fingers.size === 0 && taps) {
@@ -653,7 +1065,7 @@ const studio = (() => {
 
   // What the program shows of it.
   const said = () => say({
-    undo: past.length > 0, redo: future.length > 0, at, most: most(), sheet: [WIDTH, HEIGHT],
+    undo: past.length > 0, redo: future.length > 0, chosen: Boolean(chosen), at, most: most(), sheet: [WIDTH, HEIGHT],
     layers: layers.map(({ pad, seen, ...l }) => ({ ...l, small: `layer ${l.id} ${seen.now}` })),
   })
   const undo = () => go_back(past, future), redo = () => go_back(future, past)
@@ -733,7 +1145,8 @@ const studio = (() => {
     changed = false
     opened = true
     ready = false
-    drawing = null
+    drawing = chosen = lifted = null
+    tool = ""
     const mine = layers
     await rest
     if (layers !== mine) return
@@ -773,8 +1186,12 @@ const studio = (() => {
       next_pen = pen
       return
     }
-    next_pen = null;
-    ({ kind, color, steady } = pen)
+    next_pen = null
+    // To take another tool lays down what is being moved; `back` puts it where it was.
+    if (lifted && pen.tool !== "move") put_down(!pen.back)
+    const now_move = ready && pen.tool === "move" && tool !== "move"
+    if (pen.twin !== twin) guides();
+    ({ kind, color, steady, tool, twin, how } = pen)
     if (pen.own) {
       kind = "Own"
       KINDS.Own.step = pen.own.step
@@ -785,12 +1202,21 @@ const studio = (() => {
     }
     KINDS[kind].size = pen.size
     KINDS[kind].strength = pen.strength
+    if (now_move) lift()
+  }
+
+  // What is still on its way belongs to the drawing too.
+  async function settle() {
+    await looking
+    if (lifted) put_down(true)
   }
 
   function close() {
     next_pen = early = null
     opened = ready = false
-    drawing = null
+    drawing = chosen = lifted = null
+    grips.clear()
+    guides()
     clearTimeout(idle)
     layers = stroke = before = mix = null
     past = []
@@ -804,7 +1230,7 @@ const studio = (() => {
       room = box
       if (!same || !view) fit()
     },
-    fit, mirror, preview, take, wait_for: f => { choosing = f },
+    fit, mirror, flip, preview, take, wait_for: f => { choosing = f },
     dropper: () => { dropping = true },
     // A small picture of a layer, for the list of them.
     small: src => {
@@ -823,11 +1249,13 @@ const studio = (() => {
       return c.transferToImageBitmap()
     },
     stop: async () => {
+      await settle()
       const draft = await keep_draft()
       close()
       return draft
     },
     keep: async () => {
+      await settle()
       const files = await as_files("image/jpeg", 0.92)
       close()
       return files

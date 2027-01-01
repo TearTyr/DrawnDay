@@ -49,12 +49,12 @@ jobs:
           # Only for this check; the app itself needs nothing from outside.
           npm install --no-save --silent playwright@1.66.1
           npx playwright install --with-deps chromium > /dev/null
-          for part in looks layers brushes; do node tests/phone.js ./diary pictures $part > $part.txt 2>&1 || echo "exit 1" >> $part.txt & done
+          for part in looks layers brushes tools; do node tests/phone.js ./diary pictures $part > $part.txt 2>&1 || echo "exit 1" >> $part.txt & done
           good=yes
           node tests/phone.js ./diary pictures || good=
           wait
-          cat looks.txt layers.txt brushes.txt
-          [ -n "$good" ] && ! grep -q "^exit 1" looks.txt layers.txt brushes.txt
+          cat looks.txt layers.txt brushes.txt tools.txt
+          [ -n "$good" ] && ! grep -q "^exit 1" looks.txt layers.txt brushes.txt tools.txt
 
       - name: Build the app
         env:
@@ -93,7 +93,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: Drawnday
-          path: Drawnday.apk
+          path: |
+            Drawnday.apk
+            news.txt
           if-no-files-found: error
 
       - name: Keep the pictures of the pages
@@ -222,8 +224,8 @@ jobs:
             echo "::warning::There is no secret RELEASES_TOKEN, so no phone hears of this version. See the README."
             exit 0
           fi
-          v="0.1.$GITHUB_RUN_NUMBER"
-          printf '{"version": "%s", "link": "https://github.com/%s/releases/download/v%s/Drawnday.apk"}\n' "$v" "$GH_REPO" "$v" > newest.json
+          v="0.1.$GITHUB_RUN_NUMBER" news="$(jq -R . news.txt | jq -sc .)"
+          printf '{"version": "%s", "link": "https://github.com/%s/releases/download/v%s/Drawnday.apk", "news": %s}\n' "$v" "$GH_REPO" "$v" "$news" > newest.json
           # A second try of the same run replaces its files.
-          gh release view "v$v" > /dev/null 2>&1 || gh release create "v$v" --title "Drawnday $v" --notes "Open Drawnday.apk on the phone. It installs over the older version and keeps your drawings."
+          gh release view "v$v" > /dev/null 2>&1 || gh release create "v$v" --title "Drawnday $v" --notes "$(sed 's/^/- /' news.txt; printf '\nOpen Drawnday.apk on the phone. It installs over the older version and keeps your drawings.')"
           gh release upload "v$v" Drawnday.apk newest.json --clobber

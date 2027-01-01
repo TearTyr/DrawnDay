@@ -2,20 +2,28 @@
 // (paper.kv); here the corners can be moved, and the picture is turned flat.
 "use strict"
 
-// A picture (ImageBitmap) as a file; with layers, [file, file with the layers]. See encode.js.
-const encode = (() => {
-  const worker = new Worker("encode.js"), waiting = new Map()
+// A worker that answers each question once: (question, what is given away with it) => answer.
+function errands(file) {
+  const worker = new Worker(file), waiting = new Map()
   let last = 0
-  worker.onmessage = ({ data: { id, blob, whole, trouble } }) => {
+  worker.onmessage = ({ data: { id, trouble, ...answer } }) => {
     const { done, failed } = waiting.get(id)
     waiting.delete(id)
     if (trouble) failed(new Error(trouble))
-    else done(whole ? [blob, whole] : blob)
+    else done(answer)
   }
-  return (image, type, quality, layers) => new Promise((done, failed) => {
+  return (question, given) => new Promise((done, failed) => {
     waiting.set(++last, { done, failed })
-    worker.postMessage({ id: last, image, type, quality, layers }, [image])
+    worker.postMessage({ id: last, ...question }, given)
   })
+}
+// A picture (ImageBitmap) as a file; with layers, [file, file with the layers]. See encode.js.
+const encode = (() => {
+  const ask = errands("encode.js")
+  return async (image, type, quality, layers) => {
+    const { blob, whole } = await ask({ image, type, quality, layers }, [image])
+    return whole ? [blob, whole] : blob
+  }
 })()
 
 const crop = (() => {

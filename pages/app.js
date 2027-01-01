@@ -174,13 +174,19 @@ async function share_brushes({ list, folder }) {
   await kravo.share(name, file)
 }
 
-// Asks once at each start whether a newer version is there; without a network nothing happens.
+// Asks at each start, and when the app comes back after an hour or more, whether a newer
+// version is there; without a network nothing happens.
+let looked_at = 0
 async function look_for_newer() {
+  if (Date.now() - looked_at < 3600000) return
+  looked_at = Date.now()
   const answer = await fetch("/newest.json")
   if (!answer.ok) return
-  const { version, link } = await answer.json(), parts = v => String(v).split(".").map(Number)
+  const { version, link, news } = await answer.json(), parts = v => String(v).split(".").map(Number)
   const [a, b] = [parts(version), parts(VERSION)], i = a.findIndex((n, i) => n !== b[i])
-  if (/^\d+\.\d+\.\d+$/.test(version) && i >= 0 && a[i] > b[i] && link.startsWith("https://github.com/TearTyr/")) await tell({ do: "newer", version, link })
+  if (/^\d+\.\d+\.\d+$/.test(version) && i >= 0 && a[i] > b[i] && link.startsWith("https://github.com/TearTyr/")) {
+    await tell({ do: "newer", version, link, news: (Array.isArray(news) ? news : []).slice(0, 8).map(words => String(words).slice(0, 200)) })
+  }
 }
 
 const WISHES = {
@@ -202,6 +208,7 @@ const WISHES = {
   redo: () => studio.redo(),
   fit: () => studio.fit(),
   mirror: () => studio.mirror(),
+  flip: way => studio.flip(way),
   dropper: () => studio.dropper(),
   remind: ([id, reminder]) => kravo.remind(id, reminder),
   forget: id => kravo.forget(id),
@@ -232,7 +239,11 @@ addEventListener("reminder", () => { if (kravo.opened_by() === "best") tell({ do
 addEventListener("resize", () => tell({ do: "size" }))
 dark.addEventListener("change", () => tell({ do: "size" }))
 // A new day may have begun while the app was away.
-document.addEventListener("visibilitychange", () => { if (!document.hidden) tell({ do: "tick" }) })
+document.addEventListener("visibilitychange", () => { 
+  if (document.hidden) return
+  tell({ do: "tick" })
+  look_for_newer().catch(() => {})
+})
 
 // What older versions kept in the page moves into the diary, once.
 function older() {

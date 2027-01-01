@@ -650,11 +650,13 @@ const painter = (() => {
     return to !== from
   }
 
+  // In the sheet or the photo that the app draws itself, and not on the empty ground around them.
+  const on_hole = event => event.target !== below && below.contains(event.target)
   addEventListener("pointerdown", event => {
     if (!frame || finger) return
     const { clientX: x, clientY: y } = event, found = find(x, y)
     // What lies over the sheet of the studio keeps the finger for itself.
-    if (below.contains(event.target)) {
+    if (on_hole(event)) {
       if (!found) {
         on_sheet(event)
         return
@@ -669,7 +671,7 @@ const painter = (() => {
     } else if (found && !found.tap.off) touch(found.tap.id)
   }, true)
   for (const kind of ["pointerup", "pointercancel"]) addEventListener(kind, event => {
-    if (below.contains(event.target) && finger?.id !== event.pointerId) on_sheet(event)
+    if (on_hole(event) && finger?.id !== event.pointerId) on_sheet(event)
   }, true)
   addEventListener("pointermove", event => {
     if (finger?.id !== event.pointerId) return
@@ -684,6 +686,11 @@ const painter = (() => {
       touch(null)
       finger.way = Math.abs(x - finger.x) > Math.abs(y - finger.y) ? "x" : "y"
       finger.groups = scrollers(finger.x, finger.y, finger.way)
+      // A thumb goes in an arc and may begin to the side. Where nothing goes that way, it means the other.
+      if (!finger.groups.length) {
+        finger.way = finger.way === "x" ? "y" : "x"
+        finger.groups = scrollers(finger.x, finger.y, finger.way)
+      }
     }
     const [, lx, ly] = finger.times.at(-1)
     finger.times.push([performance.now(), x, y])

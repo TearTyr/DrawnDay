@@ -1,5 +1,5 @@
 // A stand-in for the phone: the pages in a browser, with the real program behind them.
-//   node tests/phone.js ./diary-program PICTURES    [looks, layers or brushes]   (needs Node and Playwright)
+//   node tests/phone.js ./diary-program PICTURES    [looks, layers, brushes or tools]   (needs Node and Playwright)
 // It walks through the app as a person would, and leaves pictures of each page.
 "use strict"
 const { chromium } = require("playwright")
@@ -45,7 +45,7 @@ const server = http.createServer(async (request, answer) => {
     return answer.end()
   }
   // A newer version is there only in the part about brushes, as its line takes room.
-  if (url.pathname === "/newest.json") return answer.end(JSON.stringify({ version: part === "brushes" ? "9.9.9" : "0.1.0", link: "https://github.com/TearTyr/DrawnDay-App/releases/latest" }))
+  if (url.pathname === "/newest.json") return answer.end(JSON.stringify({ version: part === "brushes" ? "9.9.9" : "0.1.0", link: "https://github.com/TearTyr/DrawnDay-App/releases/latest", news: ["Fixed: some places could not be scrolled", "New tools in the studio"] }))
   const name = url.pathname === "/" ? "/index.html" : url.pathname
   const file = name === "/kravo.js" ? path.join(root, "kravo/android/host/kravo.js")
     : name.startsWith("/saved/") ? path.join(home, name) : path.join(root, "pages", name)
@@ -199,6 +199,11 @@ async function walk() {
     }
     throw new Error("It did not come: " + what)
   }
+  // The sheet is drawn with the next picture of the screen, so this waits for two.
+  const dot = (x, y) => page.evaluate(async ([x, y]) => {
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+    return [...studio.desk.firstChild.getContext("2d").getImageData(x, y, 1, 1).data.slice(0, 3)].join(" ")
+  }, [x, y])
   const drawings = async () => Object.keys((await state()).drawings).length
 
   // What the hand takes in the studio.
@@ -224,6 +229,12 @@ async function walk() {
   await press("Drawings")
   await shot("1-welcome")
   await press("Start")
+  if (part === "brushes") {
+    for (let i = 0; i < 30 && !await shows("Later"); i++) await page.waitForTimeout(100)
+    check("what is new is shown", await says("New tools in the studio"))
+    await shot("7-news")
+    await press("Later")
+  }
   check("the day", await says("Monday, 4 January"))
   check("the goal", await says("0 of 1 drawing today"))
   await shot("2-empty")
@@ -432,11 +443,6 @@ async function walk() {
   if (part === "layers") {
   await press("Start drawing")
   await page.waitForTimeout(500)
-  // The sheet is drawn with the next picture of the screen, so this waits for two.
-  const dot = (x, y) => page.evaluate(async ([x, y]) => {
-    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
-    return [...studio.desk.firstChild.getContext("2d").getImageData(x, y, 1, 1).data.slice(0, 3)].join(" ")
-  }, [x, y])
   const at = [350, 1700]
   // Lines through this point of the sheet, wherever that is on the screen now.
   const through = async (kind, color, ...ways) => {
@@ -505,6 +511,156 @@ async function walk() {
   check("a sheet of another size", await page.evaluate(() => { const c = studio.desk.firstChild; return c.width === 1920 && c.height === 1080 }))
   await shot("5-lying")
   await press("Close")
+  }
+  if (part === "tools") {
+  await press("Start drawing")
+  await page.waitForTimeout(500)
+  const use = async name => {
+    await press("Tools")
+    await press(name)
+  }
+  // From one point of the sheet over others, wherever they are on the screen now.
+  const on_screen = ([x, y]) => page.evaluate(([x, y]) => { const b = studio.desk.firstChild.getBoundingClientRect(); return [b.x + x / 1500 * b.width, b.y + y / 2000 * b.height] }, [x, y])
+  const pull = async (...ways) => {
+    for (const [i, p] of ways.entries()) {
+      const [x, y] = await on_screen(p)
+      await page.mouse.move(x, y, { steps: i ? 6 : 1 })
+      if (!i) await page.mouse.down()
+    }
+    await page.mouse.up()
+    await still()
+  }
+  // The line of a brush is soft at its edge, so a color is the same when it is nearly so.
+  const near = async (x, y) => {
+    const seen = await dot(x, y), is = [WHITE, "59 120 181", "240 194 60", "184 57 31", "47 125 109"].find(c => c.split(" ").every((v, i) => Math.abs(v - seen.split(" ")[i]) < 6))
+    return is ?? seen
+  }
+  const WHITE = "255 253 248"
+  // The layer once kept the way of the eraser, and the pen after it erased.
+  await take_tool("Pen")
+  await take_color("#b8391f")
+  await pull([200, 1800], [1000, 1800])
+  await press("Eraser")
+  await pull([200, 1700], [1000, 1700])
+  await take_tool("Pen")
+  await pull([200, 1600], [1000, 1600])
+  await pull([600, 1500], [600, 1900])
+  check("after a stroke of the eraser the pen is a pen", await near(600, 1600) === "184 57 31" && await near(600, 1800) === "184 57 31")
+  await press("Undo")
+  await press("Undo")
+  await press("Undo")
+  await press("Undo")
+  const comes = async (x, y, color) => {
+    for (let i = 0; i < 40; i++) {
+      if (await near(x, y) === color) return true
+      await page.waitForTimeout(50)
+    }
+    return false
+  }
+  await take_tool("Pen")
+  await take_color("#3b78b5")
+  await use("Box")
+  await pull([300, 300], [900, 900])
+  check("a box has its edges, and nothing in it", await near(300, 600) === "59 120 181" && await near(600, 900) === "59 120 181" && await near(600, 600) === WHITE)
+  await use("Oval")
+  await pull([1000, 300], [1400, 700])
+  check("an oval", await near(1000, 500) === "59 120 181" && await near(1200, 500) === WHITE && await near(1010, 310) === WHITE)
+  await use("Line")
+  await pull([300, 1000], [1300, 1000])
+  check("a line", await near(800, 1000) === "59 120 181")
+  await take_color("#f0c23c")
+  await use("Fill")
+  await pull([600, 600])
+  check("the box is filled up to its line, and no further", await comes(600, 600, "240 194 60") && await near(320, 320) === "240 194 60" && await near(950, 600) === WHITE)
+  await shot("8-fill")
+  await press("Undo")
+  check("and is empty again", await comes(600, 600, WHITE))
+  // Through an opening the color runs out, and with "Close small gaps" it does not.
+  await press("Eraser")
+  const thick = async part => {
+    await press("Size and strength")
+    const box = await button("Size").boundingBox()
+    await page.touchscreen.tap(box.x + box.width * part, box.y + box.height / 2)
+    await press("Close the card")
+  }
+  await thick(0.2)
+  await pull([600, 885], [600, 915])
+  await use("Fill")
+  await pull([600, 600])
+  check("it runs out through a gap", await comes(100, 1900, "240 194 60"))
+  await press("Undo")
+  await press("Close small gaps")
+  await pull([600, 600])
+  check("a small gap is closed", await comes(600, 600, "240 194 60") && await near(100, 1900) === WHITE)
+  await press("Undo")
+  await press("Undo")
+  await use("Lasso")
+  await pull([500, 200], [700, 200], [700, 1100], [500, 1100], [500, 200])
+  check("what is chosen can be seen and used", await shows("Let go"))
+  await shot("8-lasso")
+  await press("Eraser")
+  await thick(0.35)
+  await pull([200, 300], [1000, 300])
+  check("the eraser takes only what is chosen", await near(600, 300) === WHITE && await near(350, 300) === "59 120 181" && await near(850, 300) === "59 120 181")
+  await take_tool("Pen")
+  await take_color("#b8391f")
+  await pull([200, 1300], [1000, 1300])
+  await pull([200, 1060], [1000, 1060])
+  check("and so does the pen", await near(600, 1060) === "184 57 31" && await near(300, 1060) === WHITE && await near(600, 1300) === WHITE)
+  await press("Choose the rest")
+  await pull([200, 1300], [1000, 1300])
+  check("the rest", await near(600, 1300) === "184 57 31")
+  await press("Let go")
+  check("nothing is chosen any more", !await shows("Let go"))
+  await use("Area")
+  await pull([250, 1250], [1050, 1350])
+  await use("Move")
+  await pull([600, 1300], [600, 1500])
+  await shot("8-move")
+  check("a piece moves", await near(600, 1500) === "184 57 31" && await near(600, 1300) === WHITE && await near(300, 600) === "59 120 181")
+  await press("Undo")
+  check("and goes back", await near(600, 1300) === "184 57 31" && await near(600, 1500) === WHITE)
+  await use("Move")
+  await pull([600, 1300], [600, 1500])
+  await press("Flip upside down")
+  await press("Lay it down")
+  check("or stays", await near(600, 1500) === "184 57 31" && await near(600, 1300) === WHITE && !await shows("Lay it down"))
+  await press("Undo")
+  check("as one step", await near(600, 1300) === "184 57 31" && await near(600, 1500) === WHITE)
+  await press("Let go")
+  // Two fingers turn and scale: the piece follows both.
+  await use("Move")
+  const touch = (type, ...points) => phone_touch.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) })
+  const phone_touch = await phone.newCDPSession(page), [p, q, to] = [await on_screen([300, 300]), await on_screen([900, 300]), await on_screen([600, 300])]
+  await touch("touchStart", p)
+  await touch("touchStart", p, q)
+  await touch("touchMove", p, [(q[0] + to[0]) / 2, q[1]])
+  await touch("touchMove", p, to)
+  await touch("touchEnd")
+  check("two fingers make it smaller", await near(600, 450) === "59 120 181" && await near(900, 600) === WHITE)
+  await press("Put it back")
+  check("put back", await near(900, 600) === "59 120 181")
+  await use("Wand")
+  await pull([1200, 500])
+  for (let i = 0; i < 40 && !await shows("Let go"); i++) await page.waitForTimeout(50)
+  await take_color("#2f7d6d")
+  await use("Gradient")
+  await pull([1000, 500], [1400, 500])
+  const [left, right] = [await near(1050, 500), await near(1350, 500)].map(c => Number(c.split(" ")[0]))
+  check("a gradient in the oval alone: " + left + " " + right, left < 110 && right > 200 && await near(800, 1200) === WHITE)
+  await shot("8-gradient")
+  await press("Let go")
+  await use("Symmetry")
+  await take_tool("Pen")
+  await pull([200, 1700], [500, 1700])
+  await shot("8-twin")
+  check("the other half too", await near(350, 1700) === "47 125 109" && await near(1150, 1700) === "47 125 109" && await near(750, 1700) === WHITE)
+  await press("Tools")
+  await shot("8-tools")
+  await press("Clear")
+  check("an empty layer", await near(350, 1700) === WHITE && await near(900, 600) === WHITE)
+  await press("Undo")
+  check("and its step back", await near(350, 1700) === "47 125 109")
   }
   if (part === "brushes") {
   const put = (name, buffer) => page.setInputFiles("#brushes", { name, mimeType: "application/octet-stream", buffer })
@@ -637,6 +793,24 @@ async function walk() {
   check("and comes back as it was", JSON.stringify(Object.entries(first).sort()) === JSON.stringify(Object.entries(last).sort()))
   }
   if (part === "looks") {
+  // From a button, from empty ground and in an arc that begins to the side, a thumb scrolls.
+  await page.setViewportSize({ width: 407, height: 600 })
+  await page.waitForTimeout(600)
+  const hand = await phone.newCDPSession(page), goal_at = async () => (await page.getByText(/drawings? today/).first().boundingBox()).y
+  const drag = async (x, y, way) => {
+    const was = await goal_at(), touch = (type, ...touchPoints) => hand.send("Input.dispatchTouchEvent", { type, touchPoints })
+    await touch("touchStart", { x, y })
+    for (let i = 1; i <= 10; i++) await touch("touchMove", { x: x + way(i / 10)[0], y: y + way(i / 10)[1] })
+    await touch("touchEnd")
+    await page.waitForTimeout(400)
+    await still()
+    await page.waitForTimeout(100)
+    return Math.round(await goal_at() - was)
+  }
+  const arc = way => part => [-60 * Math.sin(Math.min(1, part * 1.5) * Math.PI / 2), way * 150 * part * part], line = way => part => [0, way * 150 * part]
+  const went = []
+  for (const way of [line, arc]) for (const [x, y] of [[300, 200], [395, 400]]) went.push(await drag(x, y, way(-1)), await drag(x, y, way(1)))
+  check("it scrolls from everywhere: " + went, went.every((n, i) => i % 2 ? n > 20 : n < -20))
   await take({})
   await take({ hue: 200 })
   await press("Drawing of Monday, 4 January")

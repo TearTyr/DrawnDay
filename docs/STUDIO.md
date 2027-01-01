@@ -18,6 +18,9 @@ no brushes. iPhone and iPad are not a target.
 | Sheets | Ten sizes from 1280 × 720 to A4 with 300 dpi, or any size from 64 to 4096 points |
 | Layers | As many as the sheet's size allows (29 for a sketch), 17 blends, strength, cut by the layer below, locked shape, copy, merge, order, small pictures |
 | Tools | Pencil, charcoal, pen, liner, marker, soft brush, airbrush, smudge, eraser. Size, strength and a steady hand for each stroke |
+| By one touch or pull | Fill (how alike, closing small gaps, one layer or all), gradient, line, box, oval with the brush in the hand, symmetry, clear |
+| Choosing | Lasso, area, wand; add, take away, the rest, copy to a new layer, clear. Every tool then works only there |
+| Move | One finger moves, two turn and scale, and two symbols turn it over. It can go back until it is laid down, and is one step afterwards |
 | Your brushes | In from `.sut`, `.brush`, `.brushset`, `.prbr`, `.przp`, `.abr` and pictures; out as `.prbr` and `.przp`. Folders, tuning of spacing, scatter, turn, grain and more, and a list of what is not as in the original |
 | Colors | Wheel, code, dropper, 14 ready colors and 6 of your own |
 | Hand | Two fingers move, zoom and turn. Two tap: undo. Three tap: redo. Hold still: take the color |
@@ -31,8 +34,8 @@ no brushes. iPhone and iPad are not a target.
 | 1 | **Brushes, the rest:** our nine tools as data too, wet edges, mixing of wet paint, two brushes in one, favorites, a copy of a brush | Every tool above is such data, and a stroke that was recorded gives the same picture again |
 | 3 | **Export and share** of drawings: PNG, `.ora` | A friend opens what you sent |
 | 4 | **PSD** in and out, with names, groups, strength, blends and masks. What cannot be kept is named before it is lost | Krita and Photoshop show the same picture |
-| 5 | Choose, lasso, move, scale, turn, fill with closed gaps, folders of layers, masks | A whole illustration is made without another app |
-| 6 | Rulers, symmetry, perspective, text, gradients, correction layers | |
+| 5 | Folders of layers, masks, bending a piece with a mesh | A whole illustration is made without another app |
+| 6 | Rulers, perspective, text, more colors in a gradient, correction layers | |
 | 7 | **Tablet:** the cards can stay open at the side | Used for a day on a real tablet |
 | 8 | **Animation:** frames, timeline, onion skin, camera, sound; GIF and MP4 | A cut of 24 pictures is made on the phone |
 | 9 | Comics: pages, panels, balloons, webtoon in pieces | |
@@ -43,6 +46,8 @@ for it: brushes, layers and files are data, and move with us.
 ## Limits that are known
 
 - Layers are kept whole and not in tiles, so a 4096 × 4096 sheet has room for two.
+- What is chosen is not a step of "Undo" by itself; only moving it is.
+- A piece loses a little sharpness each time it is turned or scaled and laid down.
 - The sheet has 8 bits for each color and no color profile. Print work needs more.
 - A finger has no pressure. Speed stands for it; a pen that knows pressure is used as it is.
 - Brush files were tried with 205 brushes of 21 Procreate sets and 15 of Clip Studio. What we write for Infinite Painter follows its
