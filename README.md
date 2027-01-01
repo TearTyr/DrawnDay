@@ -3,7 +3,7 @@
 Draw something every day. Drawnday reminds you, keeps what you drew, and helps you find your best.
 
 - **Each day:** a reminder at your hour, and a goal: so many drawings, or so many minutes. If you like, a goal for the week too.
-- **On paper or on the screen:** take a photo, choose a file, or draw in the app with pencil, pen, marker and brush, on two layers, with the pressure of a pen.
+- **On paper or on the screen:** take a photo, choose a file, or draw in the studio: sheets of any size, layers, nine tools, a color wheel, and two fingers to move, zoom and turn.
 - **The sheet is cut out for you:** the app finds the paper on the table, turns it flat and takes the shadows away. You can move the corners.
 - **A diary:** a calendar of your drawings, a collage of each week, and the best ones.
 - **Your best:** choose the best of a day, then of the week from a collage of all its drawings, then of the month, of two months and of half a year. There the best one so far competes again.
@@ -30,6 +30,7 @@ libraries, no CSS. The letters are Space Grotesk, Plus Jakarta Sans and Syne (`p
 | `kgp/` | The building blocks of a screen: the first piece of KGP, Kravo's own graphics platform |
 | `pages/` | The painter, which draws the frames on the graphics card, and what only the phone can do; `draw.js` is the sheet of the studio, `crop.js` turns a photo flat |
 | `icon.kv` | Draws the icon |
+| `docs/STUDIO.md` | What the studio can do, and what comes next |
 | `docs/DESIGN.md` | How it looks and moves, why, and how a screen is made |
 | `tests/phone.js` | Walks through the app in a browser, as a person would |
 

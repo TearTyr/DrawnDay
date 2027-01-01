@@ -17,15 +17,18 @@ const NOW = {
     typing: "",
     photo: {words: "", clean: true, way: "photo"},
     dark: true, today: "", time: 0, tomorrow: 0, may_notify: true,
-    opened: "", intro_until: 0, turn: none, arriving: false, hero: "", wishes: [], actions: {}, d: none, d_of: "", c: {}
+    opened: "", intro_until: 0, turn: none, arriving: false, hero: "", wishes: [], actions: {}, slide_begins: false, d: none, d_of: "", c: {}
 }
 const PEN = {
-    open: false, kind: "Pen", color: "#2b2622", colors: false, mixing: false, hue: 0, gray: 40, light: 50, undo: false, redo: false, room: 0,
+    open: false, kind: "Pen", brush: "Pen", color: "#2b2622", hue: 27, full: 0.21, light: 0.17, on_ring: false, steady: 15, undo: false, redo: false,
+    # Which card is open, and whether the list of blends stands in the one of the layers.
+    card: "", blends: false,
     # The layers from below to above, as the sheet tells them, the one in the hand, and the size.
-    stack: false, blends: false, layers: [], at: 0, most: 1, sheet: [1500, 2000],
-    size: {Pencil: 12, Pen: 14, Marker: 45, Brush: 60, Eraser: 50},
-    strength: {Pencil: 70, Pen: 100, Marker: 45, Brush: 60, Eraser: 100}
+    layers: [], at: 0, most: 1, sheet: [1500, 2000],
+    size: {Pencil: 12, Charcoal: 48, Pen: 14, Liner: 6, Marker: 45, Brush: 60, Airbrush: 180, Eraser: 50, Smudge: 60},
+    strength: {Pencil: 70, Charcoal: 80, Pen: 100, Liner: 100, Marker: 45, Brush: 60, Airbrush: 35, Eraser: 100, Smudge: 80}
 }
+const BRUSHES = ["Pencil", "Charcoal", "Pen", "Liner", "Marker", "Brush", "Airbrush"]
 const INKS = ["#2b2622", "#7a7168", "#ffffff", "#b8391f", "#e8833a", "#f0c23c", "#6c8f3c", "#2f7d6d", "#3b78b5", "#3a3f86", "#8a4b8f", "#d98aa0", "#7c4a2b", "#e9c9a5"]
 # What a new sheet can be. Any other size can be written.
 const SHEETS = [
@@ -77,6 +80,27 @@ to icon(name, size = 22, color = none, thick = 1.6):
         "settings" -> lines = [[3, 8, 12, 8], [18, 8, 21, 8], [3, 16, 6, 16], [12, 16, 21, 16], ui.circle(15, 8, 3), ui.circle(9, 16, 3)]
         "before" -> lines = [[15, 5, 8, 12, 15, 19]]
         "next" -> lines = [[9, 5, 16, 12, 9, 19]]
+        "brush" -> lines = [[20.5, 3.5, 11, 12, 13, 14, 20.5, 3.5], ui.curve([11, 12.5, 6.5, 12, 8, 18, 3, 20.5]), ui.curve([3, 20.5, 9.5, 21.5, 13, 18.5, 12.5, 14])]
+        "smudge" -> lines = [ui.curve([9, 21, 4, 17, 3, 13, 4.5, 12]), ui.curve([4.5, 12, 6, 11.5, 7, 13, 8, 14]), [8, 14, 8, 5], ui.curve([8, 5, 8, 2.5, 11.5, 2.5, 11.5, 5]), [11.5, 5, 11.5, 11], ui.curve([11.5, 10, 20, 9.5, 20.5, 13, 18, 21])]
+        "eraser" -> lines = [[14, 4, 20.5, 10.5, 11, 20, 7.5, 20, 3.5, 16, 3.5, 14.5, 14, 4], [9, 9, 15.5, 15.5], [11, 20, 21, 20]]
+        "layers" -> lines = [[12, 3.5, 21, 8.5, 12, 13.5, 3, 8.5, 12, 3.5], [3, 12.5, 12, 17.5, 21, 12.5], [3, 16.5, 12, 21.5, 21, 16.5]]
+        "more" -> lines = [ui.circle(5, 12, 1), ui.circle(12, 12, 1), ui.circle(19, 12, 1)]
+        "check" -> lines = [[4, 12.5, 9.5, 18, 20, 6]]
+        "undo" -> lines = [[8, 5, 4, 9, 8, 13], ui.curve([4, 9, 15, 9, 20, 9, 20, 18])]
+        "redo" -> lines = [[16, 5, 20, 9, 16, 13], ui.curve([20, 9, 9, 9, 4, 9, 4, 18])]
+        "plus" -> lines = [[12, 4, 12, 20], [4, 12, 20, 12]]
+        "eye" -> lines = [ui.curve([2, 12, 7, 4.5, 17, 4.5, 22, 12]), ui.curve([2, 12, 7, 19.5, 17, 19.5, 22, 12]), ui.circle(12, 12, 3)]
+        "eye_off" -> lines = [ui.curve([2, 10, 7, 17, 17, 17, 22, 10]), [5, 14, 3.5, 17], [12, 15.5, 12, 18.5], [19, 14, 20.5, 17]]
+        "lock" -> lines = [[5, 11, 19, 11, 19, 21, 5, 21, 5, 11], ui.curve([8, 11, 8, 2, 16, 2, 16, 11])]
+        "clip" -> lines = [[6, 3, 6, 13, 18, 13], [14, 9, 18, 13, 14, 17], [3, 21, 21, 21]]
+        "up" -> lines = [[12, 20, 12, 4], [6, 10, 12, 4, 18, 10]]
+        "down" -> lines = [[12, 4, 12, 20], [6, 14, 12, 20, 18, 14]]
+        "copy" -> lines = [[8, 8, 20, 8, 20, 21, 8, 21, 8, 8], [5, 16, 4, 16, 4, 3, 16, 3, 16, 5]]
+        "merge" -> lines = [[12, 3, 12, 14], [7, 9, 12, 14, 17, 9], [4, 20, 20, 20]]
+        "trash" -> lines = [[4, 6, 20, 6], [9, 6, 9, 3, 15, 3, 15, 6], [6, 6, 7, 21, 17, 21, 18, 6], [10, 10, 10.3, 17], [14, 10, 13.7, 17]]
+        "fit" -> lines = [[4, 9, 4, 4, 9, 4], [15, 4, 20, 4, 20, 9], [20, 15, 20, 20, 15, 20], [9, 20, 4, 20, 4, 15]]
+        "mirror" -> lines = [[12, 3, 12, 21], [9, 7, 3, 17, 9, 17, 9, 7], [15, 7, 21, 17, 15, 17, 15, 7]]
+        "dropper" -> lines = [[14, 7, 5, 16, 4, 20, 8, 19, 17, 10], [12, 5, 19, 12], ui.curve([14, 7, 18, 1, 23, 6, 17, 10])]
         "less" -> lines = [[5, 12, 19, 12]]
         "more" -> lines = [[5, 12, 19, 12], [12, 5, 12, 19]]
     end
@@ -147,19 +171,6 @@ to steps(list, many_):
         ]))
     end
     return ui.div().row().gap(-8).items("end").children(out)
-end
-
-to slider(words, part, action):
-    c = NOW.c
-    room = PEN.room
-    return ui.div().row().gap(14).items("middle").children([
-        quiet(words).width(76),
-        ui.div().grow().height(42).label(words).on_slide(part, action).children([
-            ui.div().absolute(0, 20, 0).height(2).bg(c.line),
-            ui.div().absolute(0, 20).width(math.max(0, room * part)).height(2).bg(c.ink),
-            ui.div().absolute(part * (room - 20), 9).width(20).height(24).cut().bg(c.ink)
-        ])
-    ])
 end
 
 # The size for one line of a title: this one, or as large as the room allows.
@@ -260,8 +271,7 @@ to draw_on(from):
     PEN.open = true
     PEN.undo = false
     PEN.redo = false
-    PEN.colors = false
-    PEN.stack = false
+    PEN.card = ""
     PEN.layers = []
     wish("studio", {from: from, sheet: NOW.d.phone.sheet})
 end
@@ -885,10 +895,285 @@ end
 
 # --- the studio ---
 
-# The layers, the highest first, and what can be done with the one in the hand.
-to layers_panel(high):
+# The sheet has the whole screen. Over it float only symbols: the way out, layers, more and
+# "done" above; a small bar with the tools below. Everything else is a card that opens from its
+# symbol, and a touch beside it closes it.
+
+to show_card(name):
+    PEN.card = ui.pick(PEN.card is name, "", name)
+    PEN.blends = false
+end
+
+# A symbol that can be seen on white paper and on the dark desk: with an edge around it.
+to floating(name, label, action, on = true, color = none):
     c = NOW.c
-    wide = math.min(268, ui.SCREEN.wide - 60)
+    return ui.div().width(48).height(48).label(label).off(not on).on_press(action).dim(ui.pick(on, 1, 0.35)).children([
+        icon(name, 23, c.ground, 5).absolute(12, 12), icon(name, 23, color otherwise c.ink, 1.7).absolute(12, 12)
+    ])
+end
+
+to studio_page():
+    c = NOW.c
+    w = ui.SCREEN.wide
+    h = ui.SCREEN.high
+    act = when(name): return when(): wish(name) end end
+    tool = when(name, label, on, action, drawn):
+        mark = none
+        if on: mark = ui.div().absolute(22, 42).width(4).height(4).round(2).bg(c.now) end
+        return ui.div().width(48).height(52).label(label).chosen(on).on_press(action).children([drawn, mark])
+    end
+    pick_tool = when(kind, card):
+        if PEN.kind is kind:
+            show_card(card)
+        else:
+            PEN.kind = kind
+            PEN.card = ""
+        end
+    end
+    drawing_ = PEN.kind is not "Eraser" and PEN.kind is not "Smudge"
+    shade = when(on): return ui.pick(on, c.ink, c.quiet) end
+    # How large and how strong, as a dot in a ring.
+    dot = 4 + 18 * part_of_size()
+    ring = [
+        ui.div().absolute(11, 13).width(26).height(26).round(13).border(1.5, c.quiet),
+        ui.div().absolute(24 - dot / 2, 26 - dot / 2).width(dot).height(dot).round(dot / 2).bg(c.ink).dim(0.25 + 0.75 * PEN.strength[PEN.kind] / 100)
+    ]
+    bar = ui.div().row().height(52).width(252).round(18).bg(c.ground).border(1, c.raised).pads(0, 6).children([
+        tool("brush", "Brushes, now {PEN.brush}", drawing_, when(): pick_tool(PEN.brush, "brushes") end, icon("brush", 23, shade(drawing_)).absolute(12, 13)),
+        tool("smudge", "Smudge", PEN.kind is "Smudge", when(): pick_tool("Smudge", "size") end, icon("smudge", 23, shade(PEN.kind is "Smudge")).absolute(12, 13)),
+        tool("eraser", "Eraser", PEN.kind is "Eraser", when(): pick_tool("Eraser", "size") end, icon("eraser", 23, shade(PEN.kind is "Eraser")).absolute(12, 13)),
+        tool("size", "Size and strength", false, when(): show_card("size") end, ui.div().absolute(0, 0).width(48).height(52).children(ring)),
+        tool("color", "Color {PEN.color}", false, when(): show_card("color") end, ui.div().absolute(11, 13).width(26).height(26).round(13).bg(PEN.color).border(1.5, c.quiet))
+    ])
+    floor_ = h - 64
+    # Under the symbols, so that each of them still does what it says.
+    beside = none
+    if PEN.card is not "": beside = ui.div().cover().label("Close the card").on_press(when(): show_card("") end) end
+    over = [
+        beside, floating("before", "Close", act("studio_stop")).absolute(6, 6),
+        floating("layers", "Layers", when(): show_card("layers") end).absolute(none, 6, 102),
+        floating("more", "More", when(): show_card("more") end).absolute(none, 6, 54),
+        floating("check", "Keep", act("studio_keep"), true, c.now).absolute(none, 6, 6),
+        floating("undo", "Undo", act("undo"), PEN.undo).absolute(4, floor_ + 2),
+        floating("redo", "Redo", act("redo"), PEN.redo).absolute(none, floor_ + 2, 4),
+        bar.absolute((w - 252) / 2, floor_)
+    ]
+    if PEN.card is not "" and (PEN.card is not "layers" or PEN.layers is not empty):
+        over.add({brushes: brushes_card, size: size_card, color: color_card, layers: layers_card, more: more_card}[PEN.card]().key("card {PEN.card}").enter("fade"))
+    end
+    return ui.div().cover().key("studio").enter("cut").leave("cut_back").children([
+        ui.hole("desk").cover(), ui.div().cover().key("around").aside().children(over)
+    ])
+end
+
+# A card over the bar, or under the symbols above.
+to card(wide, high, kids, above = false):
+    w = ui.SCREEN.wide
+    n = ui.div().width(wide).height(high).round(16).bg(NOW.c.ground).border(1, NOW.c.raised).children(kids)
+    if above: return n.absolute(w - wide - 8, 56) end
+    return n.absolute((w - wide) / 2, ui.SCREEN.high - 74 - high)
+end
+to card_wide(): return math.min(300, ui.SCREEN.wide - 16) end
+to card_most(): return ui.SCREEN.high - 140 end
+
+# A hairline with a round knob, its name on the left and its number on the right.
+to thin(words, shown, part, wide, action, under = none):
+    c = NOW.c
+    line = [ui.div().absolute(0, 15).width(wide).height(1.5).bg(c.line), ui.div().absolute(0, 15).width(wide * part).height(1.5).bg(c.ink)]
+    knob = ui.div().absolute(part * (wide - 16), 8).width(16).height(16).round(8).bg(c.ink)
+    if under is not none:
+        line = under
+        knob = ui.div().absolute(part * (wide - 18), 7).width(18).height(18).round(9).border(2, c.ink)
+    end
+    return ui.div().children([
+        ui.div().row().children([ui.text(words).size(13).color(c.quiet).grow(), ui.text(shown).size(13).color(c.ink)]),
+        ui.div().height(32).width(wide).label(words).on_slide(part, action).children(line).children([knob])
+    ])
+end
+
+# Small sizes need the finer steps: the slider goes with the square root.
+to part_of_size(): return math.min(1, math.sqrt(math.max(0, PEN.size[PEN.kind] - 1)) / math.sqrt(299)) end
+
+# A stroke as the brush makes it: thin, thick, thin.
+to stroke_of(kind, wide, high, color):
+    size = PEN.size[kind]
+    thick = math.max(0.8, math.min(high * 0.5, size * 0.28))
+    lines = [ui.curve([2, 30, 30, 4, 40, 4, 60, 20, 78, 34, 90, 30, 118, 8])]
+    soft = {Pencil: 0.75, Charcoal: 0.7, Marker: 0.55, Brush: 0.6, Airbrush: 0.3}.get(kind, 1)
+    # Mixed with the ground and not seen through, or each joint would show.
+    shade = "#"
+    for each i in [1, 3, 5]: shade += hex(math.round(255 * (part_at(NOW.c.ground, i) * (1 - soft) + part_at(color, i) * soft))) end
+    n = ui.strokes(lines, 120, 38).width(wide).height(high).color(shade)
+    if kind is "Liner" or kind is "Marker": return n.set("thick", thick) end
+    return n.set("thick", [math.max(0.6, thick * 0.3), thick])
+end
+
+to brushes_card():
+    c = NOW.c
+    wide = card_wide()
+    rows = BRUSHES.map(when(kind):
+        on = kind is PEN.brush
+        return ui.div().row().height(54).items("middle").round(10).pads(0, 12).gap(14).bg(ui.pick(on, c.raised, c.ground)).label(kind).chosen(on).on_press(when():
+            PEN.brush = kind
+            PEN.kind = kind
+            PEN.card = ""
+        end).children([ui.text({Brush: "Soft brush"}.get(kind, kind)).size(15).color(ui.pick(on, c.ink, c.quiet)).width(96), ui.div().grow(), stroke_of(kind, 120, 34, ui.pick(on, c.ink, c.quiet))])
+    end)
+    high = math.min(card_most(), 16 + 54 * length of rows)
+    return card(wide, high, [ui.div().height(high).scroll("y").key("brushes").pad(8).children(rows)])
+end
+
+to size_card():
+    wide = card_wide()
+    room = wide - 36
+    kind = PEN.kind
+    return card(wide, 282, [ui.div().pad(18).gap(6).children([
+        ui.div().height(64).items("middle").justify("middle").children([stroke_of(kind, 170, 50, NOW.c.ink)]),
+        thin("Size", "{math.round(PEN.size[kind])} px", part_of_size(), room, when(v): PEN.size[kind] = math.pow(v, 2) * 299 + 1 end),
+        thin("Strength", "{PEN.strength[kind]}%", (PEN.strength[kind] - 5) / 95, room, when(v): PEN.strength[kind] = math.round(5 + v * 95) end),
+        thin("Steady", "{PEN.steady}", PEN.steady / 100, room, when(v): PEN.steady = math.round(v * 100) end)
+    ])])
+end
+
+# --- colors ---
+
+to hex(n): return "0123456789abcdef"[math.floor(n / 16)] + "0123456789abcdef"[n % 16] end
+# From hue (0 to 360), how colorful and how light (0 to 1), to "#rrggbb" and back.
+to color_of(hue, full, light):
+    out = "#"
+    for each n in [5, 3, 1]:
+        k = n + hue / 60
+        while k is at least 6: k -= 6 end
+        out += hex(math.round(255 * light * (1 - full * math.max(0, math.min(1, math.min(k, 4 - k))))))
+    end
+    return out
+end
+to part_at(text, i): return ("0123456789abcdef".split(text[i])[0].len() * 16 + "0123456789abcdef".split(text[i + 1])[0].len()) / 255 end
+to take_color(color):
+    color = color.lower()
+    if length of color is 6: color = "#" + color end
+    if length of color is not 7 or color[0] is not "#": return false end
+    for each i from 1 to 6:
+        if not (color[i] in "0123456789abcdef"): return false end
+    end
+    r = part_at(color, 1)
+    g = part_at(color, 3)
+    b = part_at(color, 5)
+    most = math.max(r, math.max(g, b))
+    far = most - math.min(r, math.min(g, b))
+    # A gray has no hue of its own, and keeps the one that was there.
+    if far > 0:
+        hue = 4 + (r - g) / far
+        if most is g: hue = 2 + (b - r) / far end
+        if most is r: hue = (g - b) / far end
+        if hue < 0: hue += 6 end
+        PEN.hue = hue * 60
+    end
+    PEN.full = ui.pick(most > 0, far / math.max(most, 0.001), 0)
+    PEN.light = most
+    PEN.color = color
+    return true
+end
+
+# The way to a point, from 0 to 360, clockwise from the right. Halved until the sine is the angle.
+to angle_of(x, y):
+    far = math.sqrt(x * x + y * y)
+    if far is 0: return 0 end
+    a = x / far
+    for each i from 1 to 12: a = math.sqrt((1 + a) / 2) end
+    angle = math.sqrt(math.max(0, 2 - 2 * a)) * 4096 * 180 / math.PI
+    return ui.pick(y < 0, 360 - angle, angle)
+end
+
+# A ring for the hue, and in it a square: more colorful to the right, lighter above.
+to wheel(size):
+    c = NOW.c
+    middle_ = size / 2
+    ring = middle_ - 11
+    side = (ring - 20) * 1.38
+    from = middle_ - side / 2
+    points = []
+    for each i from 0 to 120:
+        a = i * math.PI / 60
+        points.add(middle_ + ring * math.cos(a))
+        points.add(middle_ + ring * math.sin(a))
+    end
+    hues = [0, 60, 120, 180, 240, 300, 360].map(when(h): return color_of(h % 360, 1, 1) end)
+    a = PEN.hue * math.PI / 180
+    at = [middle_ + ring * math.cos(a), middle_ + ring * math.sin(a)]
+    here = [from + side * PEN.full, from + side * (1 - PEN.light)]
+    return ui.div().width(size).height(size).label("Color wheel").on_slide([0, 0], when(v):
+        x = v[0] * size - middle_
+        y = v[1] * size - middle_
+        # Who begins on the ring stays on it.
+        if NOW.slide_begins: PEN.on_ring = math.sqrt(x * x + y * y) > ring - 15 end
+        if PEN.on_ring:
+            PEN.hue = angle_of(x, y)
+        else:
+            PEN.full = math.max(0, math.min(1, x / side + 0.5))
+            PEN.light = math.max(0, math.min(1, 0.5 - y / side))
+        end
+        PEN.color = color_of(PEN.hue, PEN.full, PEN.light)
+    end, "xy").children([
+        ui.strokes([points], size, size).absolute(0, 0).width(size).height(size).set("thick", 20).set("colors", hues),
+        ui.div().absolute(from, from).width(side).height(side).bg("#ffffff").shade(color_of(PEN.hue, 1, 1)),
+        ui.div().absolute(from, from).width(side).height(side).shade("#000000", "y"),
+        ui.div().absolute(at[0] - 10, at[1] - 10).width(20).height(20).round(10).bg(color_of(PEN.hue, 1, 1)).border(2.5, "#ffffff"),
+        ui.div().absolute(here[0] - 11, here[1] - 11).width(22).height(22).round(11).bg(PEN.color).border(2.5, ui.pick(PEN.light > 0.6 and PEN.full < 0.5, "#160d11", "#ffffff"))
+    ])
+end
+
+to color_card():
+    c = NOW.c
+    # On a phone that lies, the wheel stands beside the rest.
+    lies = ui.SCREEN.high < 520
+    wide = card_wide()
+    size = ui.pick(lies, card_most() - 28, wide - 52)
+    each_ = (wide - 32) / 7
+    # Two rows of ours, and one of their own: the newest first, kept with the plus.
+    inks = []
+    own = NOW.d.phone.colors
+    plus = ui.div().width(each_).height(40).label("Keep this color").on_press(when():
+        kept_ = [PEN.color]
+        for each one in own:
+            if one is not PEN.color and length of kept_ < 6: kept_.add(one) end
+        end
+        remember({colors: kept_})
+    end).children([icon("plus", 18, c.quiet).absolute(each_ / 2 - 9, 11)])
+    for each some in [INKS.slice(0, 7), INKS.slice(7), own]:
+        first_ = none
+        if length of inks is 2: first_ = plus end
+        inks.add(ui.div().row().children([first_]).children(some.map(when(ink):
+            on = ink is PEN.color
+            return ui.div().width(each_).height(40).items("middle").justify("middle").label("Color {ink}").chosen(on).on_press(when(): take_color(ink) end).children([
+                ui.div().width(26).height(26).round(13).bg(ink).border(ui.pick(on, 2.5, 1), ui.pick(on, c.now, c.line))
+            ])
+        end)))
+    end
+    upper = ui.div().row().width(wide - 32).height(44).items("middle").gap(12).children([
+            ui.div().width(44).height(28).round(8).bg(PEN.color).border(1, c.line),
+            ui.div().grow().height(44).justify("middle").label("Code: {PEN.color}").on_input("text", PEN.color, when(value): take_color(value) end).children([ui.text(PEN.color).size(15).color(c.ink)]),
+            ui.div().width(44).height(44).label("Take a color from the sheet").on_press(when():
+                PEN.card = ""
+                wish("dropper")
+            end).children([icon("dropper", 22, c.ink).absolute(11, 11)])
+        ])
+    lower = ui.div().width(wide - 32).children(inks)
+    if lies: return card(wide + size + 12, size + 28, [ui.div().row().pad(14).gap(16).items("middle").children([wheel(size), ui.div().children([upper, lower])])]) end
+    return card(wide, size + 208, [ui.div().pad(16).items("middle").children([upper, ui.div().height(6), wheel(size), ui.div().height(8), lower])])
+end
+
+# --- layers ---
+
+to symbol(name, label, good, action, on = false):
+    c = NOW.c
+    color = ui.pick(on, c.now, c.ink)
+    return ui.div().grow().height(44).items("middle").justify("middle").label(label).off(not good).chosen(on).dim(ui.pick(good, 1, 0.3)).on_press(action).children([icon(name, 20, color)])
+end
+
+to layers_card():
+    c = NOW.c
+    wide = card_wide()
     act = when(what, more = {}):
         more.do = what
         wish("layer", more)
@@ -896,176 +1181,76 @@ to layers_panel(high):
     i = 0
     while PEN.layers[i].id is not PEN.at: i += 1 end
     held = PEN.layers[i]
+    blend = BLENDS.get(held.blend, held.blend)
+    if PEN.blends:
+        rows = BLENDS.keys().map(when(name):
+            on = name is held.blend
+            return ui.div().height(44).pads(0, 14).round(10).justify("middle").bg(ui.pick(on, c.raised, c.ground)).label(BLENDS[name]).chosen(on).on_press(when():
+                PEN.blends = false
+                act("set", {blend: name})
+            end).children([ui.text(BLENDS[name]).size(15).color(ui.pick(on, c.ink, c.quiet))])
+        end)
+        high = math.min(card_most(), 16 + 44 * length of rows)
+        return card(wide, high, [ui.div().height(high).scroll("y").key("blends").pad(8).children(rows)], true)
+    end
     rows = PEN.layers.map(when(l):
         on = l.id is PEN.at
-        color = ui.pick(on, c.ground, c.ink)
         about = BLENDS.get(l.blend, l.blend)
         if l.strength < 100: about += ", {l.strength}%" end
         if l.clip: about += ", cut" end
         if l.lock: about += ", locked" end
-        return ui.div().row().height(50).items("stretch").line_below(c.line).bg(ui.pick(on, c.ink, c.ground)).children([
-            ui.div().width(50).items("middle").justify("middle").label(ui.pick(l.on, "Hide {l.name}", "Show {l.name}")).on_press(when(): act("set", {id: l.id, on: not l.on}) end).children([
-                ui.div().width(18).height(18).round(9).border(2, color).bg(ui.pick(l.on, color, ui.pick(on, c.ink, c.ground)))
+        # As the sheet: narrow, wide or square.
+        most = math.max(PEN.sheet[0], PEN.sheet[1])
+        small = [38 * PEN.sheet[0] / most, 38 * PEN.sheet[1] / most]
+        return ui.div().row().height(54).items("middle").round(10).bg(ui.pick(on, c.raised, c.ground)).children([
+            ui.div().row().grow().height(54).items("middle").gap(12).padding(0, 0, 0, ui.pick(l.clip, 24, 8)).label("{l.name}: {about}").chosen(on).on_press(when(): act("pick", {id: l.id}) end).children([
+                ui.div().width(40).height(40).items("middle").justify("middle").children([
+                    ui.div().width(small[0] + 2).height(small[1] + 2).bg(c.sheet), ui.picture(l.small).width(small[0]).height(small[1]).absolute(20 - small[0] / 2, 20 - small[1] / 2)
+                ]),
+                ui.div().children([ui.text(l.name).size(15).color(ui.pick(on, c.ink, c.quiet)), ui.text(about).size(12).color(c.quiet)])
             ]),
-            ui.div().grow().justify("middle").padding(0, 8, 0, ui.pick(l.clip, 16, 0)).label("{l.name}: {about}").chosen(on).on_press(when(): act("pick", {id: l.id}) end).children([
-                ui.text(l.name).color(color).size(15), ui.text(about).color(ui.pick(on, c.ground, c.quiet)).size(12)
+            ui.div().width(44).height(54).label(ui.pick(l.on, "Hide {l.name}", "Show {l.name}")).on_press(when(): act("set", {id: l.id, on: not l.on}) end).children([
+                icon(ui.pick(l.on, "eye", "eye_off"), 20, ui.pick(l.on, c.ink, c.quiet)).absolute(12, 17)
             ])
         ])
     end)
     rows.reverse()
-    small = when(words, what, good): return ui.div().grow().height(44).items("middle").justify("middle").label("{words} the layer").off(not good).on_press(when(): act(what) end).children([ui.text(words).size(14).color(ui.pick(good, c.ink, c.wine))]) end
-    toggle_ = when(words, name): return ui.div().grow().height(40).cut().justify("middle").bg(ui.pick(held[name], c.ink, c.raised)).label(words).chosen(held[name]).on_press(when():
+    list = math.min(card_most() - 196, 54 * length of rows)
+    flip = when(name): return when():
         new = {}
         new[name] = not held[name]
         act("set", new)
-    end).children([ui.text(words).size(13).color(ui.pick(held[name], c.ground, c.ink)).centered()]) end
-    parts = [ui.div().row().items("middle").height(46).padding(0, 0, 0, 14).children([title("Layers", 17).grow(), plain("Add", when(): act("add") end).pads(0, 16)])]
-    if PEN.blends:
-        rows = BLENDS.keys().map(when(name):
-            on = name is held.blend
-            return ui.div().height(44).pads(0, 14).justify("middle").bg(ui.pick(on, c.ink, c.ground)).label(BLENDS[name]).chosen(on).on_press(when():
-                PEN.blends = false
-                act("set", {blend: name})
-            end).children([ui.text(BLENDS[name]).size(15).color(ui.pick(on, c.ground, c.ink))])
-        end)
-    end
-    # What is below the list: three rows of 44 and the slider.
-    room = math.max(100, high - 46 - 190)
-    parts.add(ui.div().height(math.min(room, length of rows * ui.pick(PEN.blends, 44, 50))).scroll("y").key(ui.pick(PEN.blends, "blends", "layers")).children(rows))
-    part = held.strength / 100
-    parts.add(ui.div().padding(4, 14, 8, 14).children([
-        ui.div().row().items("middle").children([
-            ui.div().width(96).height(46).justify("middle").label("Blend: {BLENDS.get(held.blend, held.blend)}").on_press(when(): PEN.blends = not PEN.blends end).children([quiet("Blend", 11), ui.text(BLENDS.get(held.blend, held.blend)).size(14).color(c.ink)]),
-            ui.div().grow().height(46).label("Layer strength").on_slide(part, when(v): act("set", {strength: math.round(v * 100)}) end).children([
-                ui.div().absolute(0, 22, 0).height(2).bg(c.line), ui.div().absolute(0, 22).width((wide - 124) * part).height(2).bg(c.ink),
-                ui.div().absolute(part * (wide - 144), 11).width(20).height(24).cut().bg(c.ink)
-            ])
+    end end
+    return card(wide, list + 196, [ui.div().pad(8).children([
+        ui.div().row().items("middle").height(40).padding(0, 0, 0, 8).children([
+            ui.text("Layers").size(15).color(c.ink).grow(), ui.div().width(44).height(40).label("Add a layer").on_press(when(): act("add") end).children([icon("plus", 20, c.ink).absolute(12, 10)])
         ]),
-        ui.div().row().gap(-8).children([toggle_("Cut by below", "clip"), toggle_("Lock shape", "lock")]),
-        ui.div().row().children([small("Up", "up", i < length of PEN.layers - 1), small("Down", "down", i > 0), small("Copy", "copy", true)]),
-        ui.div().row().children([small("Merge", "merge", i > 0), small("Delete", "remove", length of PEN.layers > 1)])
-    ]))
-    return ui.div().absolute(none, 48 * math.max(1, ui.SCREEN.text), 0).width(wide).bg(c.ground).aside().key("stack").children(parts)
-end
-
-to studio_page():
-    c = NOW.c
-    w = ui.SCREEN.wide
-    step = when(words, on, name): return plain(words, when(): wish(name) end, ui.pick(on, c.ink, c.wine)).off(not on) end
-    upper = ui.div().row().items("stretch").bg(c.ground).children([
-        plain("Close", when(): wish("studio_stop") end).pads(0, 20),
-        ui.div().grow(),
-        ui.div().row().gap(22).children([step("Undo", PEN.undo, "undo"), step("Redo", PEN.redo, "redo"), step("Fit", true, "fit")]),
-        ui.div().grow(),
-        ui.div().at_least(48).justify("middle").cut(true, false).bg(c.now).padding(0, 20, 0, 42).on_press(when(): wish("studio_keep") end).children([ui.text("Keep").font("strong").color(c.on_now)])
-    ])
-    wave = ui.curve([6, 26, 16, 2, 26, 34, 40, 8])
-    looks = {Pencil: 1.5, Pen: 3.5, Marker: 10, Brush: 6, Eraser: 7}
-    kinds = ui.div().row().gap(-12).grow().children(looks.keys().map(when(name):
-        on = name is PEN.kind
-        color = ui.pick(on, c.ground, c.quiet)
-        lines = [wave]
-        if name is "Eraser": lines = [wave.slice(0, 16), wave.slice(28)] end
-        under = none
-        if on: under = ui.div().key("tool").glide().cover().cut().bg(c.ink) end
-        return ui.div().grow().height(56).items("middle").justify("middle").label(name).chosen(on).on_press(when(): PEN.kind = name end).children([
-            under, ui.strokes(lines, 46, 34).width(36).height(27).color(color).set("thick", looks[name])
-        ])
-    end))
-    size = PEN.size[PEN.kind]
-    strength = PEN.strength[PEN.kind]
-    color = ui.div().width(64).height(56).items("middle").justify("middle").label("Colors").chosen(PEN.colors).on_press(when():
-        PEN.colors = not PEN.colors
-        PEN.stack = false
-    end).children([
-        ui.div().width(54).height(36).cut().bg(c.ink).pad(2).children([ui.div().grow().cut().bg(PEN.color)])
-    ])
-    # Two sheets, one behind the other, with how many there are.
-    edge = ui.pick(PEN.stack, c.now, c.ink)
-    stack = ui.div().width(50).height(56).label("Layers").chosen(PEN.stack).on_press(when():
-        PEN.stack = not PEN.stack
-        PEN.blends = false
-        PEN.colors = false
-    end).children([
-        ui.div().absolute(20, 11).width(24).height(28).border(2, edge), ui.div().absolute(13, 17).width(24).height(28).border(2, edge).bg(c.ground).justify("middle").children([
-            ui.text("{length of PEN.layers}").font("strong").size(12.5 / ui.SCREEN.text).color(edge).centered()
-        ])
-    ])
-    parts = []
-    if PEN.colors:
-        PEN.room = math.min(w, 560) - 2 * SIDE - 90
-        if PEN.mixing:
-            for each m in [["Color", "hue", 359], ["Gray", "gray", 100], ["Light", "light", 100]]: parts.add(mixer(m[0], m[1], m[2])) end
-        end
-        inks = INKS.map(when(ink):
-            return ink_button([ui.div().width(28).height(28).round(14).bg(ink).border(1, c.line)], ink is PEN.color, "Color {ink}", when(): PEN.color = ink end)
-        end)
-        wheel = ["#e5484d", "#f0c23c", "#30a46c", "#3b82f6", "#a855f7"].map(when(one): return ui.div().width(6).height(24).bg(one) end)
-        inks.add(ink_button([ui.div().row().children(wheel)], PEN.mixing, "Mix a color", when():
-            PEN.mixing = not PEN.mixing
-            if PEN.mixing: mix() end
-        end))
-        parts.add(ui.div().row().scroll("x").key("inks").children(inks))
-    end
-    parts.add(ui.div().row().items("middle").justify("middle").children([ui.div().row().items("middle").width(math.min(w - 24, 560)).children([color, kinds, stack])]))
-    # Size and strength stand under the thumb at the edge of the sheet, and cover nothing else.
-    desk = ui.SCREEN.high - 48 * math.max(1, ui.SCREEN.text) - 68
-    if PEN.colors: desk -= 50 end
-    if PEN.colors and PEN.mixing: desk -= 126 end
-    tall = math.min(190, (desk - 32) / 2)
-    rail = ui.div().absolute(0, 48 * math.max(1, ui.SCREEN.text) + (desk - 16) / 2 - tall).width(52).gap(16).aside().key("rail").children([
-        upright("Size", math.min(1, math.sqrt(math.max(0, size - 1)) * 0.07), tall, when(v): PEN.size[PEN.kind] = math.pow(v * 100 / 7, 2) + 1 end),
-        upright("Strength", (strength - 5) / 95, tall, when(v): PEN.strength[PEN.kind] = math.round(5 + v * 95) end)
-    ])
-    panel = none
-    if PEN.stack and PEN.layers is not empty: panel = layers_panel(desk) end
-    return ui.div().cover().key("studio").enter("cut").leave("cut_back").children([
-        upper, ui.hole("desk").grow(), ui.div().bg(c.ground).pads(6, 12).children(parts), rail, panel
-    ])
-end
-
-# A slider that stands: thin above, wide below, filled from below.
-to upright(words, part, tall, action):
-    c = NOW.c
-    at = math.round((tall - 48) * (1 - part))
-    shown = {Size: math.round(PEN.size[PEN.kind]), Strength: PEN.strength[PEN.kind]}[words]
-    return ui.div().height(tall).label(words).on_slide(part, action, "y").children([
-        ui.div().cover().width(40).cut(false, false).bg(c.ground),
-        ui.div().absolute(17, 11).width(6).height(tall - 44).bg(c.line),
-        ui.div().absolute(17, at + 11).width(6).height(tall - 33 - at - 11).bg(c.ink),
-        ui.div().absolute(1, at).width(50).height(26).cut().bg(c.ink).justify("middle").children([
-            ui.text("{shown}").font("strong").size(12.5 / ui.SCREEN.text).color(c.ground).centered()
+        ui.div().height(list).scroll("y").key("layers").children(rows),
+        ui.div().height(6),
+        ui.div().pads(0, 8).children([
+            ui.div().row().height(36).items("middle").label("Blend: {blend}").on_press(when(): PEN.blends = true end).children([ui.text("Blend").size(13).color(c.quiet).grow(), ui.text(blend).size(13).color(c.ink), icon("next", 16, c.quiet)]),
+            thin("Layer strength", "{held.strength}%", held.strength / 100, wide - 34, when(v): act("set", {strength: math.round(v * 100)}) end)
         ]),
-        ui.text({Size: "Size", Strength: "Ink"}[words]).size(12 / ui.SCREEN.text).color(c.quiet).absolute(0, tall - 22).width(40).centered()
-    ])
+        ui.div().row().children([
+            symbol("clip", "Cut by below", true, flip("clip"), held.clip), symbol("lock", "Lock shape", true, flip("lock"), held.lock),
+            symbol("up", "Up the layer", i < length of PEN.layers - 1, when(): act("up") end), symbol("down", "Down the layer", i > 0, when(): act("down") end),
+            symbol("copy", "Copy the layer", true, when(): act("copy") end), symbol("merge", "Merge the layer", i > 0, when(): act("merge") end),
+            symbol("trash", "Delete the layer", length of PEN.layers > 1, when(): act("remove") end)
+        ])
+    ])], true)
 end
 
-to ink_button(kids, on, words, action):
-    mark = none
-    if on: mark = ui.div().absolute(4, 4).width(36).height(36).round(18).border(2, NOW.c.ink) end
-    return ui.div().width(44).height(44).items("middle").justify("middle").label(words).chosen(on).on_press(action).children(kids).children([mark])
-end
-
-to mixer(words, name, most):
-    return slider(words, PEN[name] / most, when(v):
-        PEN[name] = v * most
-        mix()
-    end)
-end
-
-# The color of the three sliders: hue, how gray, how light.
-to mix():
-    l = PEN.light / 100
-    a = (1 - PEN.gray / 100) * math.min(l, 1 - l)
-    out = "#"
-    for each n in [0, 8, 4]:
-        k = n + PEN.hue / 30
-        if k is at least 12: k -= 12 end
-        v = math.round(255 * (l - a * math.max(-1, math.min(k - 3, math.min(9 - k, 1)))))
-        digits = "0123456789abcdef"
-        out += digits[math.floor(v / 16)] + digits[v % 16]
-    end
-    PEN.color = out
+to more_card():
+    c = NOW.c
+    wide = math.min(236, ui.SCREEN.wide - 16)
+    row = when(name, words, wished): return ui.div().row().height(48).items("middle").gap(14).pads(0, 12).label(words).on_press(when():
+        PEN.card = ""
+        wish(wished)
+    end).children([icon(name, 20, c.ink), ui.text(words).size(15).color(c.ink)]) end
+    return card(wide, 156, [ui.div().pad(8).children([
+        row("fit", "Fit to the screen", "fit"), row("mirror", "Mirror the view", "mirror"),
+        ui.div().height(44).pads(0, 12).justify("middle").line_above(c.raised).children([ui.text("{PEN.sheet[0]} × {PEN.sheet[1]}, {length of PEN.layers} of {PEN.most} layers").size(13).color(c.quiet)])
+    ])], true)
 end
 
 # --- the name, once a day ---
@@ -1179,7 +1364,7 @@ to event(q):
     match q.do:
         "start" -> start(q)
         "press" -> touch(q.id, "press", none)
-        "slide" -> touch(q.id, "slide", q.part)
+        "slide" -> slide(q)
         "input" -> touch(q.id, "input", q.value)
         "typing" -> NOW.typing = ui.pick(q.on and NOW.over is not none, "words", "")
         "back" -> back()
@@ -1207,6 +1392,11 @@ to start(q):
     NOW.intro_until = NOW.time + look.INTRO
 end
 
+to slide(q):
+    NOW.slide_begins = q.get("first", false)
+    touch(q.id, "slide", q.part)
+end
+
 to touch(id, what, value):
     if not NOW.actions.has(id): return none end
     s = NOW.actions[id]
@@ -1223,7 +1413,9 @@ to touch(id, what, value):
 end
 
 to back():
-    if PEN.open:
+    if PEN.open and PEN.card is not "":
+        show_card("")
+    else if PEN.open:
         wish("studio_stop")
     else if NOW.over is not none and NOW.over.kind is not "welcome":
         if NOW.over.kind is "photo": wish("photo_stop") end
@@ -1261,6 +1453,7 @@ to studio_says(q):
         PEN.redo = q.redo
         for each name in ["layers", "at", "most", "sheet"]: PEN[name] = q[name] end
     end
+    if q.has("color"): take_color(q.color) end
     if q.has("draft") and q.draft is not none: remember({draft: q.draft}) end
     if q.get("closed", false): PEN.open = false end
 end
@@ -1293,7 +1486,7 @@ to answer(q):
     out.desk = NOW.c.desk
     out.ground = NOW.c.ground
     out.dark = q.dark
-    if PEN.open: out.pen = {kind: PEN.kind, color: PEN.color, size: PEN.size[PEN.kind], strength: PEN.strength[PEN.kind]} end
+    if PEN.open: out.pen = {kind: PEN.kind, color: PEN.color, steady: PEN.steady, size: PEN.size[PEN.kind], strength: PEN.strength[PEN.kind]} end
     if q.do is "start": out.motions = look.MOTIONS end
     # When to ask again by itself, if ever.
     wait = 0
@@ -1353,7 +1546,7 @@ test "sheets of any size, and their layers":
     told("input", {id: "Wide", value: "800"})
     f = press("Begin")
     assert f.wishes is [["studio", {from: "", sheet: [800, 2000]}]]
-    layer = when(n, name): return {id: n, name: name, on: true, strength: 100, blend: "source-over", clip: false, lock: false} end
+    layer = when(n, name): return {id: n, name: name, small: "layer {n} 0", on: true, strength: 100, blend: "source-over", clip: false, lock: false} end
     told("studio", {undo: true, redo: false, at: 2, most: 9, sheet: [800, 2000], layers: [layer(1, "Layer 1"), layer(2, "Layer 2")]})
     f = press("Layers")
     assert "Layer 2: Normal" in spoken(f)
@@ -1363,5 +1556,35 @@ test "sheets of any size, and their layers":
     press("Blend: Normal")
     assert press("Multiply").wishes is [["layer", {blend: "multiply", do: "set"}]]
     assert press("Hide Layer 1").wishes is [["layer", {id: 1, on: false, do: "set"}]]
+    # Each card opens from its symbol, and "back" closes the card before the studio.
+    for each name in ["More", "Size and strength", "Brushes, now Pen", "Color {PEN.color}"]:
+        assert "Close the card" in spoken(press(name)), name
+    end
+    assert not ("Close the card" in spoken(told("back")))
+    assert PEN.open
+    PEN.open = false
+end
+
+test "colors go to three numbers and back":
+    for each at in [[1, 0, 0], [0, 2, 90], [-1, 0, 180], [0, -1, 270], [1, 1, 45], [1, -1, 315]]: assert math.abs(angle_of(at[0], at[1]) - at[2]) < 0.1, "{at}" end
+    for each color in ["#b8391f", "#2f7d6d", "#3a3f86", "#ffffff", "#000000", "#7a7168", "#ff00ff"]:
+        assert take_color(color)
+        assert color_of(PEN.hue, PEN.full, PEN.light) is color, "{color}: {color_of(PEN.hue, PEN.full, PEN.light)}"
+    end
+    assert take_color("2B2622")
+    for each bad in ["", "#12", "#12345g", "red"]: assert not take_color(bad), bad end
+    assert PEN.color is "#2b2622"
+    told("start", {opened: ""})
+    PEN.open = true
+    PEN.layers = []
+    PEN.card = "color"
+    take_color("#123456")
+    told("size")
+    press("Keep this color")
+    assert NOW.d.phone.colors is ["#123456"]
+    take_color("#654321")
+    press("Keep this color")
+    press("Keep this color")
+    assert NOW.d.phone.colors is ["#654321", "#123456"]
     PEN.open = false
 end

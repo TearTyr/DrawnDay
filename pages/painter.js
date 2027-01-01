@@ -103,6 +103,8 @@ const painter = (() => {
           vec4 t = texture(u_picture, q);
           c = vec4(t.rgb, q == v_part ? 1. : 0.);
         }
+        // From one color to another, downward (-1) or to the right (-2).
+        if (v_shape.w < 0.) c = mix(v_fill, v_line, clamp(v_shape.w < -1.5 ? v_at.x / v_box.z : v_at.y / v_box.w, 0., 1.));
         if (v_shape.w > 0.) c = mix(v_line, c, clamp((d - v_shape.w) * sharp + .5, 0., 1.));
       }
       vec2 a = (v_screen - v_clip.xy) * u_sharp + .5, b = (v_clip.zw - v_screen) * u_sharp + .5;
@@ -205,6 +207,7 @@ const painter = (() => {
   // --- pictures ---
 
   const pictures = new Map()
+  let lent = () => null           // pictures that are no files, such as the layers of the sheet
   let used = 0
   function load(src, points) {
     // Small ones are kept small.
@@ -214,9 +217,12 @@ const painter = (() => {
       pictures.set(key, p = { texture: null, wide: 0, high: 0 })
       const mine = p, card = gl
       ;(async () => {
-        const answer = await fetch("/saved/" + src)
-        if (!answer.ok) throw new Error(src + " is not there")
-        let image = await createImageBitmap(await answer.blob())
+        let image = await lent(src)
+        if (!image) {
+          const answer = await fetch("/saved/" + src)
+          if (!answer.ok) throw new Error(src + " is not there")
+          image = await createImageBitmap(await answer.blob())
+        }
         const s = most / Math.max(image.width, image.height)
         if (s < 1) image = await createImageBitmap(image, { resizeWidth: Math.round(image.width * s), resizeHeight: Math.round(image.height * s), resizeQuality: "high" })
         // A large picture takes the card a while: not in the middle of a movement.
@@ -281,7 +287,7 @@ const painter = (() => {
       if (erase) {
         add(item.box, NO, [0, 0, 0, 1], NO, NO, 0, item.g, 1)
       } else if (item.k === "box") {
-        const [border, line] = item.border ?? [0, null]
+        const [border, line] = item.shade ?? item.border ?? [0, null]
         add(item.box, [...item.cut, item.round, border], rgba(item.fill), rgba(line), NO, 0, item.g, dim)
       } else if (item.k === "text") {
         const y = Math.round(item.y * sharp) / sharp, fill = rgba(item.color)
@@ -469,8 +475,7 @@ const painter = (() => {
           }
         }
       }
-      // To the side that is nearer.
-      if (g.aside) p.x += away * (g.box[0] + g.box[2] / 2 > innerWidth / 2 ? innerWidth - g.box[0] : -g.box[0] - g.box[2]) * p.s
+      if (g.aside) p.o *= 1 - 0.9 * away
       if (g.mask) {
         const at = p.x + p.y * lean + slip
         p.edge[0] = Math.max(p.edge[0], g.mask[0] * p.s + at)
@@ -489,7 +494,7 @@ const painter = (() => {
   }
 
   // While a finger is on what the app itself draws (`below`), what stands over it goes aside,
-  // so that nothing is ever in the way of a line. It comes back a moment after the finger has gone.
+  // nearly out of sight, so that nothing is ever in the way of a line. It comes back a moment after the finger has gone.
   let away = 0, on_below = 0, back_at = 0, stepped = 0
   function step_aside(now) {
     const to = on_below > 0 || now < back_at ? 1 : 0
@@ -609,7 +614,7 @@ const painter = (() => {
     const places = stand(frame, performance.now())
     for (let i = frame.taps.length - 1; i >= 0; i--) {
       const t = frame.taps[i], p = places[t.g], b = t.box, px = (x - p.x) / p.s, py = (y - p.y) / p.s
-      if (!contains(b, px, py) || x < p.clip[0] || y < p.clip[1] || x > p.clip[2] || y > p.clip[3]) continue
+      if (p.o < 0.5 || !contains(b, px, py) || x < p.clip[0] || y < p.clip[1] || x > p.clip[2] || y > p.clip[3]) continue
       if (t.cut) {
         const down = (py - b[1]) / b[3]
         if (px < b[0] + t.cut[0] * (1 - down) || px > b[0] + b[2] - t.cut[1] * down) continue
@@ -627,8 +632,12 @@ const painter = (() => {
     })
     return out
   }
-  // How far along a slider a finger is: from the left, or from below.
-  const slid = ({ tap, box }, x, y) => Math.min(1, Math.max(0, tap.slide === "y" ? 1 - (y - box[1]) / box[3] : (x - box[0]) / box[2]))
+  // How far along a slider a finger is, from the left; for a plane also from above, and there
+  // it may be outside.
+  const slid = ({ tap, box }, x, y) => {
+    const far = (x - box[0]) / box[2]
+    return tap.slide === "xy" ? [far, (y - box[1]) / box[3]] : Math.min(1, Math.max(0, far))
+  }
   // What a page covers cannot be touched through it.
   function touch(id) {
     touched = id
@@ -656,7 +665,7 @@ const painter = (() => {
     finger = { id: event.pointerId, x, y, found, moved: false, way: null, times: [[performance.now(), x, y]] }
     if (found?.tap.slide !== undefined) {
       finger.slide = true
-      tell({ do: "slide", id: found.tap.id, part: slid(found, x, y) })
+      tell({ do: "slide", id: found.tap.id, part: slid(found, x, y), first: true })
     } else if (found && !found.tap.off) touch(found.tap.id)
   }, true)
   for (const kind of ["pointerup", "pointercancel"]) addEventListener(kind, event => {
@@ -809,5 +818,5 @@ const painter = (() => {
     }
   })
 
-  return { open, take, rest, below, listen: f => { tell = f }, covers: (x, y) => Boolean(find(x, y)), forget: src => { for (const k of [...pictures.keys()]) if (k.startsWith(src + " ")) pictures.delete(k) }, get frames() { return frames }, get still() { return Boolean(frame) && !asked && !moves.length && !fling && Number(above.dataset.still) === frames } }
+  return { open, take, rest, below, listen: f => { tell = f }, lend: f => { lent = f }, covers: (x, y) => Boolean(find(x, y)), forget: src => { for (const k of [...pictures.keys()]) if (k.startsWith(src + " ")) pictures.delete(k) }, get frames() { return frames }, get still() { return Boolean(frame) && !asked && !moves.length && !fling && Number(above.dataset.still) === frames } }
 })()

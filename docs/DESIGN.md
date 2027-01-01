@@ -44,7 +44,7 @@ checks that words can be read on what lies below them (WCAG: 4.5 to 1, and 7 to 
 | Best | "BEST" on paper, the best drawing so far, then all rounds |
 | One drawing | The whole picture, the split date, five steps for how much you like it (read aloud as "stars"), words |
 | Settings | The goal as a very large number, the week as rising steps |
-| Studio | The sheet, one row of tools. Colors open above it when asked for. Size and ink stand at the edge under the thumb, and go aside while a finger is on the sheet |
+| Studio | The sheet has the whole screen. Thin symbols float over it, one small bar holds the tools, and cards open from their symbols. All of it fades while a finger draws |
 
 ## How a screen is made
 

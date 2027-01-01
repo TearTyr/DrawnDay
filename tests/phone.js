@@ -157,15 +157,15 @@ async function walk() {
   const press = async (name, which = 0) => {
     await still()
     for (let i = 0; i < 12 && await button(name).count() <= which; i++) {
-      const inks = /^(Color #|Mix)/.test(name) && await button(/^Color #/).first().boundingBox()
-      await page.mouse.move(200, inks ? inks.y + 20 : 250)
-      // First to the start of the row, and then along it.
-      await page.mouse.wheel(inks ? (i ? 150 : -900) : 0, inks ? 0 : 250)
+      await page.mouse.move(200, 250)
+      await page.mouse.wheel(0, 250)
       await page.waitForTimeout(150)
       await still()
     }
     const box = await button(name).nth(which).boundingBox()
-    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    // Beside the card, and not on it.
+    if (name === "Close the card") await page.touchscreen.tap(box.x + 20, box.y + 90)
+    else await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
     await page.waitForTimeout(80)
     await still()
   }
@@ -193,6 +193,19 @@ async function walk() {
     throw new Error("It did not come: " + what)
   }
   const drawings = async () => Object.keys((await state()).drawings).length
+
+  // What the hand takes in the studio.
+  const take_tool = async kind => {
+    if (kind === "Eraser" || kind === "Smudge") return press(kind)
+    // The first touch may only put the eraser away.
+    while (!await shows("Airbrush")) await press(/^Brushes, now/)
+    await press(kind)
+  }
+  const take_color = async color => {
+    await press(/^Color #/)
+    await press("Color " + color, await button("Color " + color).count() - 1)
+    await press("Close the card")
+  }
 
   await page.goto(`http://localhost:${server.address().port}/`)
   await page.waitForTimeout(900)
@@ -244,11 +257,8 @@ async function walk() {
   // The studio.
   await press("Draw another one")
   const draw = async (kind, points, color) => {
-    await press(kind)
-    if (color) {
-      if (!await shows(/^Color #/)) await press("Colors")
-      await press("Color " + color)
-    }
+    await take_tool(kind)
+    if (color) await take_color(color)
     await page.mouse.move(...points[0])
     await page.mouse.down()
     for (const p of points.slice(1)) await page.mouse.move(...p, { steps: 4 })
@@ -262,17 +272,21 @@ async function walk() {
   await draw("Pen", [[150, 250], [200, 150], [250, 250], [150, 250]], "#b8391f")
   await draw("Eraser", [[200, 360], [200, 480]])
   await still()
-  const slide = await page.getByRole("button", { name: "Size", exact: true }).boundingBox()
-  await page.touchscreen.tap(slide.x + slide.width / 2, slide.y + slide.height * 0.3)
+  await press("Size and strength")
+  await shot("4-size")
+  const slide = await button("Size").boundingBox()
+  await page.touchscreen.tap(slide.x + slide.width * 0.3, slide.y + slide.height / 2)
+  await page.waitForTimeout(150)
+  check("the size changes", await says("28 px"))
+  await press("Close the card")
   // What stands over the sheet is not in the way of a line.
-  await still()
-  const middle = [slide.x + slide.width / 2, slide.y + slide.height / 2]
+  const symbol = await button("Layers").boundingBox(), middle = [symbol.x + 24, symbol.y + 24]
   const over = () => page.evaluate(([x, y]) => painter.covers(x, y), middle)
   const soon = async yes => {
     for (let i = 0; i < 40 && await over() !== yes; i++) await page.waitForTimeout(100)
     return await over() === yes
   }
-  check("the sliders stand over the sheet", await over())
+  check("the symbols stand over the sheet", await over())
   await page.mouse.move(200, 300)
   await page.mouse.down()
   check("they go aside while a finger draws", await soon(false))
@@ -293,8 +307,17 @@ async function walk() {
   for (let i = 0; i < 6; i++) await press("Redo")
   await page.waitForTimeout(100)
   check("and done again", await dark() === full && full > 1000)
-  await press("Mix a color")
-  await shot("5-mix")
+  await press(/^Color #/)
+  await press("Keep this color")
+  await shot("5-color")
+  const wheel = await button("Color wheel").boundingBox()
+  await page.touchscreen.tap(wheel.x + 11, wheel.y + wheel.height / 2)
+  await page.waitForTimeout(150)
+  check("the other side of the ring is the other color", await shows(/^Code: #1fb[78]b8$/))
+  await press("Close the card")
+  while (!await shows("Airbrush")) await press(/^Brushes, now/)
+  await shot("5-brushes")
+  await press("Close the card")
   await page.goBack()
   await until("the draft is kept", s => s.phone.draft !== "")
   check("back leaves the studio, and the draft waits", await shows("Continue drawing"))
@@ -406,10 +429,8 @@ async function walk() {
   const at = [350, 1700]
   // Lines through this point of the sheet, wherever that is on the screen now.
   const through = async (kind, color, ...ways) => {
-    await press(kind)
-    if (!await shows(/^Color #/)) await press("Colors")
-    await press("Color " + color)
-    await press("Colors")
+    await take_tool(kind)
+    if (color) await take_color(color)
     for (const [x, y] of ways) {
       const [mx, my] = await page.evaluate(([x, y]) => { const b = studio.desk.firstChild.getBoundingClientRect(); return [b.x + x / 1500 * b.width, b.y + y / 2000 * b.height] }, at)
       await page.mouse.move(mx - x, my - y)
@@ -420,7 +441,7 @@ async function walk() {
     await page.waitForTimeout(600)
   }
   await press("Layers")
-  await press("Add")
+  await press("Add a layer")
   check("a layer more", await shows(/^Layer 2: Normal$/))
   await through("Pen", "#f0c23c", [30, 0])
   const yellow = await dot(...at)
@@ -428,12 +449,13 @@ async function walk() {
   await press("Hide Layer 2")
   check("a hidden layer is not seen: " + yellow, await dot(...at) === "255 253 248" && yellow !== "255 253 248")
   await press("Show Layer 2")
-  await press("Add")
+  await press("Add a layer")
   await press("Cut by below")
   await through("Pen", "#3b78b5", [0, 30], [20, 20], [20, 0])
   const over_paper = await dot(350, 1780)
   check("what is over a layer is cut by it: " + over_paper, over_paper === "255 253 248" && await dot(...at) !== yellow)
   await press("Layers")
+  await page.waitForTimeout(300)
   await shot("5-layers")
   await press(/^Blend: Normal/)
   await shot("5-blends")
@@ -444,6 +466,7 @@ async function walk() {
   check("two become one, and look the same: " + three, await shows(/^Layer 2: Normal$/) && await dot(...at) === three)
   await press("Undo")
   check("and are two again", await shows(/^Layer 3: Multiply, cut$/))
+  await press("Close the card")
   await page.goBack()
   await until("a draft with layers", s => s.phone.draft !== "")
   await page.waitForTimeout(300)
@@ -503,7 +526,9 @@ async function walk() {
   await look("l-lying", 820, 407, 1)
   await press("Home")
   await press(/^Draw another one/)
+  await press(/^Color #/)
   await shot("l-lying-studio")
+  await press("Close the card")
   await press("Close")
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" })
   await look("k-dark", 407, 820, 1)

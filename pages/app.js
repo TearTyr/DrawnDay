@@ -19,7 +19,10 @@ function tell(event) {
   if (event.do === "start") started = true
   if (!started) return Promise.resolve()
   const last = line.at(-1)
-  if (last && last.do === event.do && ["slide", "input", "tick", "size"].includes(event.do) && last.id === event.id) line.pop()
+  if (last && last.do === event.do && ["slide", "input", "tick", "size"].includes(event.do) && last.id === event.id) {
+    if (last.first) event.first = true
+    line.pop()
+  }
   line.push(event)
   return go()
 }
@@ -140,6 +143,8 @@ const WISHES = {
   undo: () => studio.undo(),
   redo: () => studio.redo(),
   fit: () => studio.fit(),
+  mirror: () => studio.mirror(),
+  dropper: () => studio.dropper(),
   remind: ([id, reminder]) => kravo.remind(id, reminder),
   forget: id => kravo.forget(id),
   try: async reminder => {
@@ -160,6 +165,7 @@ const WISHES = {
 }
 studio.listen(more => tell(more.trouble ? { do: "trouble", words: more.trouble } : { do: "studio", ...more }))
 painter.listen(tell)
+painter.lend(src => studio.small(src))
 
 // --- the start ---
 
