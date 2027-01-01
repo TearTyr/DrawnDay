@@ -5,6 +5,7 @@
 # one so far competes again. Where nothing was chosen, all of them go on, so nobody has to.
 use sys.fs
 use json
+use math
 use "./days.kv"
 use "./paper.kv"
 
@@ -15,12 +16,15 @@ const WAYS = ["photo", "file", "drawn"]
 
 to empty_diary():
     return {
-        goal: {kind: "drawings", many: 1},
+        goal: {kind: "drawings", many: 1, days: 0},
         reminder: {on: false, hour: 18, minute: 0, days: "1111111"},
         drawings: [],
         chosen: {},
         stars: {},
-        minutes: {}
+        minutes: {},
+        # What the app remembers of itself: since when the clock runs, the sheet that is not
+        # finished, which reminders are set, and when the name was shown.
+        phone: {timer: 0, draft: "", reminded: "", welcomed: false, intro: ""}
     }
 end
 
@@ -33,9 +37,11 @@ to load():
     end
     # What an older version did not have yet.
     all = empty_diary()
+    forget_known()
     for each name in all:
         if found.has(name): all[name] = found[name] end
     end
+    if not all.goal.has("days"): all.goal["days"] = 0 end
     return all
 end
 
@@ -47,9 +53,36 @@ end
 
 # --- who competes ---
 
-to of_day(all, day): return all.drawings.filter(when(d): return d.day is day end).map(when(d): return d.name end) end
+# What was worked out already. The same questions come again and again, from each week, month
+# and half-year, and with years of drawings that took seconds. Whoever changes the drawings or
+# what was chosen calls forget_known().
+const KNOWN = {days: none, who: {}, best: {}}
+
+to forget_known():
+    KNOWN.days = none
+    KNOWN.who = {}
+    KNOWN.best = {}
+end
+
+to of_day(all, day):
+    if KNOWN.days is none:
+        KNOWN.days = {}
+        for each d in all.drawings:
+            id = "{d.day}"
+            if not KNOWN.days.has(id): KNOWN.days[id] = [] end
+            KNOWN.days[id].add(d.name)
+        end
+    end
+    return KNOWN.days.get("{day}", [])
+end
 
 to candidates(all, kind, n):
+    id = "{kind} {n}"
+    if not KNOWN.who.has(id): KNOWN.who[id] = find_candidates(all, kind, n) end
+    return KNOWN.who[id]
+end
+
+to find_candidates(all, kind, n):
     if kind is "day": return of_day(all, n) end
     out = []
     if kind is "week":
@@ -77,6 +110,12 @@ end
 
 # The chosen one, or the only one, or none.
 to best_of(all, kind, n):
+    id = "{kind} {n}"
+    if not KNOWN.best.has(id): KNOWN.best[id] = find_best(all, kind, n) end
+    return KNOWN.best[id]
+end
+
+to find_best(all, kind, n):
     who = candidates(all, kind, n)
     chosen = all.chosen.get("{kind} {n}")
     if chosen is in who: return chosen end
@@ -214,6 +253,26 @@ to week_page(all, n):
     return {number: n, title: days.week_title(n), days: days_, best: best_of(all, "week", n), first: weeks[0] otherwise n}
 end
 
+# A month of the calendar, for turning its pages. `n` counts months: year * 12 + month - 1.
+to month_page(all, n):
+    first = first_of_month(n)
+    days_ = []
+    for each day from first to first_of_month(n + 1) - 1:
+        days_.add({number: day - first + 1, title: days.day_title(day), week: days.week_of(day), names: of_day(all, day), best: best_of(all, "day", day)})
+    end
+    earliest = n
+    for each d in all.drawings: earliest = math.min(earliest, month_number(d.day)) end
+    title = days.month_title(n).split(" ")
+    return {number: n, month: title[0], year: title[1], lead: days.weekday(first), days: days_, round: round(all, "month", n), first: earliest}
+end
+
+to first_of_month(n): return days.number(days.whole(n, 12), n % 12 + 1, 1) end
+
+to month_number(day):
+    d = days.date(day)
+    return d.year * 12 + d.month - 1
+end
+
 to state(all, today):
     by_name = {}
     for each d in all.drawings:
@@ -229,8 +288,10 @@ to state(all, today):
         drawings: by_name,
         names: of_day(all, today),
         week: week_page(all, days.week_of(today)),
+        month: month_page(all, month_number(today)),
         open: open_rounds(all, today),
         bests: bests(all),
+        phone: all.phone,
         reigning: best_before(all, number_of("half", today) + 1)
     }
 end
@@ -242,6 +303,7 @@ to add(all, q, today):
     if q.way is not in WAYS: raise "nobody knows the way '{q.way}'" end
     if length of all.drawings.filter(when(d): return d.name is q.name end) is not 0: raise "{q.name} is there already" end
     all.drawings.add({name: q.name, day: today, way: q.way, words: q.get("words", "")})
+    forget_known()
 end
 
 to remove(all, name):
@@ -251,12 +313,14 @@ to remove(all, name):
         if all.chosen[key] is name: all.chosen.remove(key) end
     end
     if fs.exists("saved/{name}"): fs.remove("saved/{name}") end
+    forget_known()
 end
 
 to choose(all, q):
     if q.kind is not in KINDS: raise "nobody knows the time '{q.kind}'" end
     if q.name is not in candidates(all, q.kind, q.number): raise "{q.name} is not one of them" end
     all.chosen["{q.kind} {q.number}"] = q.name
+    forget_known()
 end
 
 to rate(all, q):
@@ -267,7 +331,15 @@ end
 to set_goal(all, q):
     if q.kind is not in ["drawings", "minutes"]: raise "a goal is drawings or minutes" end
     if q.many is not an int or q.many < 1 or q.many > 600: raise "a goal is a number from 1 to 600" end
-    all.goal = {kind: q.kind, many: q.many}
+    if q.days is not an int or q.days < 0 or q.days > 7: raise "a week has 0 to 7 days to draw on" end
+    all.goal = {kind: q.kind, many: q.many, days: q.days}
+end
+
+to set_phone(all, new):
+    for each name in new:
+        if not all.phone.has(name): raise "the app remembers no '{name}'" end
+        all.phone[name] = new[name]
+    end
 end
 
 to answer(q):
@@ -276,6 +348,7 @@ to answer(q):
     all = load()
     today = days.from_text(q.today)
     if q.what is "week": return week_page(all, q.number) end
+    if q.what is "month": return month_page(all, q.number) end
     if q.what is "state": return state(all, today) end
     match q.what:
         "add" -> add(all, q, today)
@@ -285,6 +358,7 @@ to answer(q):
         "words" -> for_name(all, q.name).words = q.words
         "goal" -> set_goal(all, q)
         "reminder" -> all.reminder = {on: q.on, hour: q.hour, minute: q.minute, days: q.days}
+        "phone" -> set_phone(all, q.set)
         "minutes" -> all.minutes["{today}"] = all.minutes.get("{today}", 0) + q.many
         default -> raise "nobody knows how to {q.what}"
     end
@@ -303,8 +377,18 @@ end
 
 to with_drawings(list):
     all = empty_diary()
+    forget_known()
     for each d in list: all.drawings.add({name: d[0], day: days.from_text(d[1]), way: "drawn", words: ""}) end
     return all
+end
+
+test "a month of the calendar":
+    all = with_drawings([["a", "2026-11-30"], ["b", "2027-01-01"], ["c", "2027-01-31"], ["d", "2027-01-31"]])
+    page = month_page(all, 2027 * 12)
+    assert [page.month, page.year, page.lead, length of page.days, page.first] is ["January", "2027", 4, 31, 2026 * 12 + 10]
+    assert page.days[0].names is ["b"]
+    assert page.days[30].names is ["c", "d"]
+    assert length of month_page(all, 2028 * 12 + 1).days is 29
 end
 
 test "the best of a day, a week, a month, and on":
@@ -368,7 +452,7 @@ test "the questions of the page" provide {fs}:
     assert s.open is [] and s.row is 1
     s = answer({what: "rate", today: "2027-01-02", name: "b.jpg", stars: 4})
     assert s.drawings["b.jpg"].stars is 4
-    s = answer({what: "goal", today: "2027-01-02", kind: "minutes", many: 20})
+    s = answer({what: "goal", today: "2027-01-02", kind: "minutes", many: 20, days: 5})
     s = answer({what: "minutes", today: "2027-01-02", many: 12})
     assert s.done is 12
     s = answer({what: "remove", today: "2027-01-02", name: "b.jpg"})

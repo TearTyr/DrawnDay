@@ -2,9 +2,10 @@
 
 Draw something every day. Drawnday reminds you, keeps what you drew, and helps you find your best.
 
-- **Each day:** a reminder at your hour, and a goal: so many drawings, or so many minutes.
+- **Each day:** a reminder at your hour, and a goal: so many drawings, or so many minutes. If you like, a goal for the week too.
 - **On paper or on the screen:** take a photo, choose a file, or draw in the app with pencil, pen, marker and brush, on two layers, with the pressure of a pen.
 - **The sheet is cut out for you:** the app finds the paper on the table, turns it flat and takes the shadows away. You can move the corners.
+- **A diary:** a calendar of your drawings, a collage of each week, and the best ones.
 - **Your best:** choose the best of a day, then of the week from a collage of all its drawings, then of the month, of two months and of half a year. There the best one so far competes again.
 
 Everything stays on the phone. The app has no access to the network.
@@ -17,15 +18,19 @@ Android 8 or newer, and allow the installation.
 ## How it is made
 
 It is written in [Kravo](https://github.com/TearTyr/Kravo), which also makes the APK: no Android Studio, no Gradle, no
-libraries.
+libraries, no CSS. The letters are Space Grotesk, Plus Jakarta Sans and Syne (`pages/fonts/LICENSE.txt`).
 
 | File | What |
 |---|---|
 | `diary.kv` | The drawings, the goal, and who is the best |
 | `days.kv` | Days, weeks and months |
 | `paper.kv` | Finds the sheet in a photo |
-| `pages/` | What you see; `draw.js` is the drawing tool, `crop.js` turns the sheet flat |
+| `screens.kv` | All screens, and what happens when something is touched |
+| `look.kv` | Colors, curves and times |
+| `kgp/` | The building blocks of a screen: the first piece of KGP, Kravo's own graphics platform |
+| `pages/` | The painter, which draws the frames on the graphics card, and what only the phone can do; `draw.js` is the sheet of the studio, `crop.js` turns a photo flat |
 | `icon.kv` | Draws the icon |
+| `docs/DESIGN.md` | How it looks and moves, why, and how a screen is made |
 | `tests/phone.js` | Walks through the app in a browser, as a person would |
 
 ```bash

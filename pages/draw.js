@@ -1,9 +1,9 @@
-// The drawing tool: two layers, five tools, pressure, two fingers to move and zoom.
+// The sheet of the studio: two layers, five tools, pressure, two fingers to move and zoom.
+// What stands around it, and which pen is taken, is decided by the program (screens.kv).
 "use strict"
 
 const studio = (() => {
-  const $ = id => document.getElementById(id)
-  const WIDTH = 1500, HEIGHT = 2000, PAPER = "#fffdf8", DRAFT = "draft.png"
+  const WIDTH = 1500, HEIGHT = 2000, PAPER = "#fffdf8"
   const KINDS = {
     Pencil: { size: 12, strength: 70, step: 0.2, soft: false, grain: true, thin: 0.5 },
     Pen: { size: 14, strength: 100, step: 0.1, soft: false, grain: false, thin: 0.25 },
@@ -11,16 +11,17 @@ const studio = (() => {
     Brush: { size: 60, strength: 60, step: 0.12, soft: true, grain: false, thin: 0.35 },
     Eraser: { size: 50, strength: 100, step: 0.1, soft: false, grain: false, thin: 0.6 },
   }
-  const COLORS = ["#2b2622", "#7a7168", "#ffffff", "#b8391f", "#e8833a", "#f0c23c", "#6c8f3c", "#2f7d6d", "#3b78b5", "#3a3f86", "#8a4b8f", "#d98aa0", "#7c4a2b", "#e9c9a5"]
-
-  let layers, stroke, before, view, kind = "Pen", color = COLORS[0], layer = 1, finish, changed
+  let layers, stroke, before, view, kind = "Pen", color = "#2b2622", layer = 1, changed, opened = false, room = null, say = () => {}
   let drawing = null, pen_seen = false
   const fingers = new Map()
   let past = [], future = []
 
   const canvas = () => new OffscreenCanvas(WIDTH, HEIGHT)
   const clear = c => c.getContext("2d").clearRect(0, 0, WIDTH, HEIGHT)
-  const sheet = $("sheet")
+  const desk = document.createElement("div"), sheet = document.createElement("canvas")
+  desk.append(sheet)
+  Object.assign(desk.style, { position: "absolute", inset: 0, touchAction: "none" })
+  Object.assign(sheet.style, { position: "absolute", left: 0, top: 0, transformOrigin: "0 0", background: PAPER })
   sheet.width = WIDTH
   sheet.height = HEIGHT
   const shown = sheet.getContext("2d")
@@ -57,9 +58,8 @@ const studio = (() => {
   }
 
   function fit() {
-    const room = $("desk").getBoundingClientRect()
-    const s = Math.min((room.width - 16) / WIDTH, (room.height - 16) / HEIGHT)
-    view = { s, x: (room.width - WIDTH * s) / 2, y: (room.height - HEIGHT * s) / 2 }
+    const s = Math.min((room[2] - 16) / WIDTH, (room[3] - 16) / HEIGHT)
+    view = { s, x: (room[2] - WIDTH * s) / 2, y: (room[3] - HEIGHT * s) / 2 }
     move()
   }
 
@@ -129,7 +129,7 @@ const studio = (() => {
   }
 
   function point(event) {
-    const room = $("desk").getBoundingClientRect()
+    const room = desk.getBoundingClientRect()
     return [(event.clientX - room.left - view.x) / view.s, (event.clientY - room.top - view.y) / view.s]
   }
 
@@ -167,7 +167,7 @@ const studio = (() => {
       changed = true
     }
     show_soon()
-    buttons()
+    said()
   }
 
   // A second finger came: it was no stroke.
@@ -186,7 +186,7 @@ const studio = (() => {
     layers[s.layer].getContext("2d").putImageData(s[which], s.x, s.y)
     changed = true
     show_soon()
-    buttons()
+    said()
   }
 
   // --- fingers ---
@@ -197,7 +197,6 @@ const studio = (() => {
   }
   let held = null
 
-  const desk = $("desk")
   desk.onpointerdown = event => {
     desk.setPointerCapture(event.pointerId)
     if (event.pointerType === "pen") pen_seen = true
@@ -235,70 +234,8 @@ const studio = (() => {
     if (drawing?.id === event.pointerId) end()
   }
 
-  // --- the buttons ---
-
-  function buttons() {
-    for (const b of $("kinds").children) b.ariaPressed = b.textContent === kind
-    for (const b of $("colors").children) b.ariaPressed = b.dataset.color === color
-    $("size").value = KINDS[kind].size ** 0.5 * 7
-    $("strength").value = KINDS[kind].strength
-    $("undo").disabled = !past.length
-    $("redo").disabled = !future.length
-    $("layer").textContent = layer ? "On top" : "Under it"
-  }
-
-  function mixed() {
-    const [h, s, l] = [$("hue").value, 100 - $("gray").value, $("light").value]
-    const a = s / 100 * Math.min(l, 100 - l) / 100
-    const part = n => {
-      const k = (n + h / 30) % 12
-      return Math.round(255 * (l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0")
-    }
-    color = "#" + part(0) + part(8) + part(4)
-    $("colors").lastChild.style.borderColor = color
-    buttons()
-  }
-
-  for (const name in KINDS) {
-    const b = document.createElement("button")
-    b.textContent = name
-    b.onclick = () => {
-      kind = name
-      buttons()
-    }
-    $("kinds").append(b)
-  }
-  for (const c of COLORS) {
-    const b = document.createElement("button")
-    b.dataset.color = c
-    b.style.background = c
-    b.ariaLabel = "Color " + c
-    b.onclick = () => {
-      color = c
-      buttons()
-    }
-    $("colors").append(b)
-  }
-  const mix = document.createElement("button")
-  mix.className = "mix"
-  mix.ariaLabel = "Mix a color"
-  mix.onclick = () => {
-    $("own").hidden = !$("own").hidden
-    if (!$("own").hidden) mixed()
-    fit()
-  }
-  $("colors").append(mix)
-  for (const id of ["hue", "gray", "light"]) $(id).oninput = mixed
-  $("size").oninput = () => { KINDS[kind].size = ($("size").value / 7) ** 2 + 1 }
-  $("strength").oninput = () => { KINDS[kind].strength = Number($("strength").value) }
-  $("undo").onclick = () => step_back(past, future, "old")
-  $("redo").onclick = () => step_back(future, past, "now")
-  $("layer").onclick = () => {
-    layer = 1 - layer
-    buttons()
-  }
-  $("fit").onclick = fit
-  addEventListener("resize", () => { if (!$("studio").hidden) fit() })
+  // What can be undone, for the buttons.
+  const said = () => say({ undo: past.length > 0, redo: future.length > 0 })
 
   // --- begin and end ---
 
@@ -307,50 +244,77 @@ const studio = (() => {
     return encode(await createImageBitmap(sheet), type, quality)
   }
 
-  // What is not finished is there again the next time.
+  // What is not finished is there again the next time. Each draft has a name of its own, so
+  // that no older picture of it is shown.
   async function keep_draft() {
-    if (!changed || $("studio").hidden) return
+    if (!changed || !opened) return null
     changed = false
-    await kravo.save(DRAFT, await as_blob("image/png"))
-    localStorage.draft = "yes"
+    const name = `draft-${Date.now()}.png`
+    await kravo.save(name, await as_blob("image/png"))
+    return name
   }
-  document.addEventListener("visibilitychange", () => { if (document.hidden) keep_draft() })
+  document.addEventListener("visibilitychange", async () => {
+    if (document.hidden && opened) {
+      const draft = await keep_draft()
+      if (draft) say({ draft })
+    }
+  })
 
-  async function open() {
+  async function open(draft) {
     layers = [canvas(), canvas()]
     stroke = canvas()
     before = canvas()
     past = []
     future = []
-    layer = 1
     changed = false
-    $("studio").hidden = false
-    if (localStorage.draft) {
+    opened = true
+    if (draft) {
       const image = new Image()
-      image.src = "/saved/" + DRAFT + "?" + Date.now()
+      image.src = "/saved/" + draft
       try {
         await image.decode()
         layers[0].getContext("2d").drawImage(image, 0, 0)
       } catch {
-        delete localStorage.draft
+        say({ draft: "" })
       }
     }
-    fit()
+    if (room) fit()
     show()
-    buttons()
-    const answer = await new Promise(done => { finish = done })
-    $("studio").hidden = true
+    said()
+  }
+
+  function close() {
+    opened = false
     layers = stroke = before = null
     past = []
     future = []
-    return answer
   }
 
-  $("stop").onclick = async () => {
-    await keep_draft()
-    finish(null)
+  return {
+    desk, open, listen: f => { say = f },
+    place: box => {
+      const same = room && box.every((v, i) => v === room[i])
+      room = box
+      if (!same || !view) fit()
+    },
+    fit,
+    // Which pen is in the hand.
+    take: pen => {
+      ({ kind, color, layer } = pen)
+      KINDS[kind].size = pen.size
+      KINDS[kind].strength = pen.strength
+    },
+    undo: () => step_back(past, future, "old"),
+    redo: () => step_back(future, past, "now"),
+    stop: async () => {
+      const draft = await keep_draft()
+      close()
+      return draft
+    },
+    keep: async () => {
+      const blob = await as_blob("image/jpeg", 0.92)
+      close()
+      return blob
+    },
   }
-  $("done").onclick = async () => finish(await as_blob("image/jpeg", 0.92))
-
-  return { open, clear_draft: () => { delete localStorage.draft } }
 })()

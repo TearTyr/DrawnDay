@@ -1,0 +1,93 @@
+# How Drawnday looks and moves: the one place for its colors, sizes, curves and times. The
+# screens (screens.kv) take everything from here, and nothing of it is written anywhere else.
+use math
+
+# --- colors: [on a dark phone, on a light one] ---
+
+const COLORS = {
+    ground: ["#050509", "#e2deea"],
+    raised: ["#15141d", "#cfc9dc"],
+    line: ["#2a2835", "#bbb4cb"],
+    ink: ["#f5f3f8", "#121018"],
+    quiet: ["#a29fb2", "#4d495a"],
+    # The three colors of the day's line. Pink also marks where a drawing begins.
+    pink: ["#ff61ea", "#c2139a"],
+    violet: ["#8f5bff", "#6a3df0"],
+    cyan: ["#5debfc", "#0b87ab"],
+    on_pink: ["#1a0616", "#ffffff"],
+    # An empty sheet, and the desk around it. The desk has no color, so that it does not
+    # change how the colors of a drawing look.
+    sheet: ["#f4f1ea", "#fffdf8"],
+    desk: ["#2c2c2e", "#c9c9cb"]
+}
+
+# --- shape: every cut leans by the same angle, 25 degrees from upright ---
+
+const LEAN = 25
+to lean(): return math.round(math.tan(LEAN * math.PI / 180) * 10000) / 10000 end
+
+# --- movement ---
+
+const CURVES = {
+    snap: [0.3, 0, 0, 1],        # leaves at once, arrives softly: cuts and pages
+    settle: [0.16, 1, 0.3, 1],   # mostly arriving: words and pictures
+    leave: [0.5, 0, 0.9, 0.4]    # out of the way
+}
+
+# How something comes: from where, in how many thousandths of a second, along which curve.
+# `x` and `y` are points; `wide` is a part of its own width; `cut` is a leaning edge that
+# opens from the right (1) or from the left (-1); `under` keeps what was there before below it.
+const MOTIONS = {
+    cut: {cut: 1, ms: 340, curve: CURVES.snap},
+    cut_back: {cut: -1, ms: 340, curve: CURVES.snap},
+    fade: {opacity: 0, under: true, ms: 220, curve: CURVES.settle},
+    rise: {opacity: 0, y: 18, ms: 520, curve: CURVES.settle},
+    slide: {wide: 0.7, ms: 520, curve: CURVES.settle},
+    drift: {x: 120, ms: 900, curve: CURVES.settle},
+    grow: {grow: true, ms: 380, curve: CURVES.snap},
+    letter: {y: 110, ms: 520, curve: CURVES.settle},
+    draw: {ms: 900, curve: CURVES.settle}
+}
+const STEP = 45          # between one thing and the next one
+const INTRO = 1500       # how long the name stands, once a day
+
+# The colors for a dark phone (true) or a light one.
+to colors(dark):
+    out = {}
+    which = 1
+    if dark: which = 0 end
+    for each name in COLORS: out[name] = COLORS[name][which] end
+    return out
+end
+
+# --- tests ---
+
+const DIGITS = {"0": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, a: 10, b: 11, c: 12, d: 13, e: 14, f: 15}
+
+# How bright a color is, from 0 to 1, as WCAG counts it.
+to light(color):
+    sum = 0
+    for each i from 0 to 2:
+        v = (DIGITS[color[1 + i * 2]] * 16 + DIGITS[color[2 + i * 2]]) / 255
+        if v <= 0.04045: v = v / 12.92 else: v = math.pow((v + 0.055) / 1.055, 2.4) end
+        sum += v * [0.2126, 0.7152, 0.0722][i]
+    end
+    return sum
+end
+
+to contrast(a, b):
+    x = light(a) + 0.05
+    y = light(b) + 0.05
+    return math.max(x, y) / math.min(x, y)
+end
+
+test "words can be read on what lies below them":
+    for each i from 0 to 1:
+        for each below in ["ground", "raised"]:
+            assert contrast(COLORS.ink[i], COLORS[below][i]) > 7
+            assert contrast(COLORS.quiet[i], COLORS[below][i]) > 4.5
+        end
+        assert contrast(COLORS.on_pink[i], COLORS.pink[i]) > 4.5
+        assert contrast(COLORS.pink[i], COLORS.ground[i]) > 3
+    end
+end

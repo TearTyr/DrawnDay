@@ -1,5 +1,5 @@
 // A stand-in for the phone: the pages in a browser, with the real program behind them.
-//   node tests/phone.js ./diary-program PICTURES    (needs Node and Playwright)
+//   node tests/phone.js ./diary-program PICTURES    [looks]   (needs Node and Playwright)
 // It walks through the app as a person would, and leaves pictures of each page.
 "use strict"
 const { chromium } = require("playwright")
@@ -7,7 +7,7 @@ const http = require("http"), fs = require("fs"), os = require("os"), path = req
 const { spawn } = require("child_process")
 const readline = require("readline")
 
-const [program, shots] = process.argv.slice(2)
+const [program, shots, part = "walk"] = process.argv.slice(2)
 const root = path.join(__dirname, ".."), home = fs.mkdtempSync(path.join(os.tmpdir(), "drawnday-"))
 fs.mkdirSync(shots, { recursive: true })
 fs.mkdirSync(path.join(home, "saved"))
@@ -27,7 +27,7 @@ const ask = (id, text) => new Promise(done => {
   child.stdin.write(`${id} ${pieces.length}\n${pieces.join("\n")}\n`)
 })
 
-const KINDS = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg", ".png": "image/png" }
+const KINDS = { ".html": "text/html", ".js": "text/javascript", ".woff2": "font/woff2", ".jpg": "image/jpeg", ".png": "image/png" }
 const server = http.createServer(async (request, answer) => {
   const url = new URL(request.url, "http://x")
   const body = []
@@ -130,176 +130,301 @@ function check(what, yes) {
 
 async function walk() {
   const browser = await chromium.launch()
-  const phone = await browser.newContext({ viewport: { width: 412, height: 880 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
+  const phone = await browser.newContext({ viewport: { width: 407, height: 820 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: "dark" })
   const page = await phone.newPage()
-  page.setDefaultTimeout(5000)
+  page.setDefaultTimeout(6000)
   page.on("pageerror", e => check("no error in the page: " + e.message, false))
-  page.on("console", m => {  if (m.type() === "error") check("nothing complains: " + m.text(), false) })
+  page.on("console", m => { if (m.type() === "error") check("nothing complains: " + m.text(), false) })
   await page.addInitScript(host)
   await page.clock.install({ time: new Date("2027-01-04T17:00:00") })
+
+  // The screen is one picture. What stands on it is found as a screen reader finds it, by its
+  // words, and then a finger touches the place.
+  const still = () => page.waitForFunction(() => painter.still)
   const shot = async name => {
-    await page.waitForTimeout(250)
+    await still()
     await page.screenshot({ path: path.join(shots, name + ".png") })
   }
-  const open = async view => page.click(`nav [data-view=${view}]`)
-  const count = selector => page.locator(selector).count()
-  await page.goto(`http://localhost:${server.address().port}/`)
-  await page.waitForFunction(() => document.getElementById("day").textContent)
-  check("the day", await page.textContent("#day") === "Monday, 4 January")
-  await shot("1-today")
+  const button = name => page.getByRole("button", { name, exact: typeof name === "string" })
+  const shows = async name => {
+    await still()
+    return await button(name).count() > 0
+  }
+  const says = async words => {
+    await still()
+    return await page.getByText(words, { exact: true }).count() > 0
+  }
+  const press = async (name, which = 0) => {
+    await still()
+    for (let i = 0; i < 12 && await button(name).count() <= which; i++) {
+      const inks = /^(Color #|Mix)/.test(name) && await button(/^(On top|Under it)$/).boundingBox()
+      await page.mouse.move(200, inks ? inks.y + 20 : 250)
+      // First to the start of the row, and then along it.
+      await page.mouse.wheel(inks ? (i ? 150 : -900) : 0, inks ? 0 : 250)
+      await page.waitForTimeout(150)
+      await still()
+    }
+    const box = await button(name).nth(which).boundingBox()
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    await page.waitForTimeout(80)
+    await still()
+  }
+  const write = async (name, value) => {
+    await press(name)
+    await page.fill("#field", value)
+    await page.evaluate(() => document.getElementById("field").blur())
+    await page.waitForTimeout(80)
+    await still()
+  }
+  const state = () => page.evaluate(() => {
+    const d = new Date(), two = n => String(n).padStart(2, "0")
+    return kravo.ask({ what: "state", today: `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}` })
+  })
+  const until = async (what, yes) => {
+    for (let i = 0; i < 60; i++) {
+      if (yes(await state())) return
+      await page.waitForTimeout(100)
+    }
+    throw new Error("It did not come: " + what)
+  }
+  const drawings = async () => Object.keys((await state()).drawings).length
 
-  const take = async (more, keep = "#crop_keep") => {
-    const data = await page.evaluate(photo, more)
-    const before = await count("#drawings .picture")
-    await page.setInputFiles("#camera", { name: "photo.jpg", mimeType: "image/jpeg", buffer: Buffer.from(data.split(",")[1], "base64") })
-    await page.waitForSelector("#crop[open]")
-    const words = await page.textContent("#crop_words")
-    if (!keep) return words
-    await page.click(keep)
-    if (keep === "#crop_keep") await page.waitForFunction(n => document.querySelectorAll("#drawings .picture").length > n, before)
+  await page.goto(`http://localhost:${server.address().port}/`)
+  await page.waitForTimeout(900)
+  await page.screenshot({ path: path.join(shots, "0-name.png") })
+  await button("Start").waitFor()
+  await press("Minutes")
+  await press("More")
+  check("a goal in minutes", await says("20 minutes"))
+  await press("Drawings")
+  await shot("1-welcome")
+  await press("Start")
+  check("the day", await says("Monday, 4 January"))
+  check("the goal", await says("0 of 1 drawing today"))
+  await shot("2-empty")
+  const before = await page.evaluate(() => painter.frames)
+  await page.waitForTimeout(700)
+  check("nothing is drawn while nothing happens", await page.evaluate(() => painter.frames) === before)
+
+  const take = async (more, then = "Keep") => {
+    const data = await page.evaluate(photo, more), had = await drawings()
+    await still()
+    await page.setInputFiles("#photo", { name: "photo.jpg", mimeType: "image/jpeg", buffer: Buffer.from(data.split(",")[1], "base64") })
+    await button("Whole photo").waitFor()
+    await still()
+    const words = await page.locator("p").first().textContent()
+    if (!then) return words
+    await press(then)
+    if (then === "Keep") await until("the photo is kept", s => Object.keys(s.drawings).length > had)
     return words
   }
+  if (part === "walk") {
   check("the sheet is found", (await take({}, "")).startsWith("Here is your sheet. Move"))
-  await shot("2-crop")
-  await page.click("#crop_keep")
-  await page.waitForSelector("#drawings .picture")
-  const size = await page.evaluate(async () => {
+  await shot("3-photo")
+  await press("Keep")
+  await until("the first drawing", s => s.names.length === 1)
+  const size = await page.evaluate(async name => {
     const i = new Image()
-    i.src = document.querySelector("#drawings img").src
+    i.src = "/saved/" + name
     await i.decode()
     const c = new OffscreenCanvas(i.width, i.height), pen = c.getContext("2d")
     pen.drawImage(i, 0, 0)
     const at = (x, y) => Math.min(...pen.getImageData(x * i.width, y * i.height, 1, 1).data.slice(0, 3))
     return [i.width / i.height, at(0.04, 0.04), at(0.96, 0.04), at(0.96, 0.96), at(0.04, 0.96), at(0.5, 0.9)]
-  })
+  }, (await state()).names[0])
   check("the kept picture is the sheet, flat and white: " + size, size.slice(1).every(v => v > 225))
-  check("an empty sheet is noticed", (await take({ empty: true }, "#crop_stop")).includes("looks empty"))
-  check("goal reached", (await page.textContent("#progress")).startsWith("Done for today: 1 drawing"))
+  check("an empty sheet is noticed", (await take({ empty: true }, "Cancel")).includes("looks empty"))
+  check("goal reached", await says("1 drawing today"))
 
-  // The drawing tool.
-  await page.click("#draw")
-  await page.waitForSelector("#studio:not([hidden])")
+  // The studio.
+  await press("Draw another one")
   const draw = async (kind, points, color) => {
-    await page.click(`#kinds button:text-is("${kind}")`)
-    if (color !== undefined) await page.locator("#colors button").nth(color).click()
+    await press(kind)
+    if (color) await press("Color " + color)
     await page.mouse.move(...points[0])
     await page.mouse.down()
     for (const p of points.slice(1)) await page.mouse.move(...p, { steps: 4 })
     await page.mouse.up()
   }
   const wave = (y, far) => Array.from({ length: 30 }, (_, i) => [70 + i * 9, y + far * Math.sin(i / 3)])
-  await draw("Brush", wave(430, 20), 8)
-  await draw("Brush", wave(460, 20), 7)
-  await draw("Marker", [[90, 380], [300, 380]], 5)
-  await draw("Pencil", wave(300, 30), 0)
-  await draw("Pen", [[150, 250], [200, 150], [250, 250], [150, 250]], 3)
+  await draw("Brush", wave(430, 20), "#3b78b5")
+  await draw("Brush", wave(460, 20), "#2f7d6d")
+  await draw("Marker", [[90, 380], [300, 380]], "#f0c23c")
+  await draw("Pencil", wave(300, 30), "#2b2622")
+  await draw("Pen", [[150, 250], [200, 150], [250, 250], [150, 250]], "#b8391f")
   await draw("Eraser", [[200, 360], [200, 480]])
-  await shot("3-studio")
+  const slide = await page.getByRole("button", { name: "Size", exact: true }).boundingBox()
+  await page.touchscreen.tap(slide.x + slide.width * 0.8, slide.y + slide.height / 2)
+  await shot("4-studio")
   const dark = () => page.evaluate(() => {
-    const d = document.getElementById("sheet").getContext("2d").getImageData(0, 0, 1500, 2000).data
+    const d = studio.desk.firstChild.getContext("2d").getImageData(0, 0, 1500, 2000).data
     let n = 0
     for (let i = 0; i < d.length; i += 4) if (d[i] < 200) n++
     return n
   })
   const full = await dark()
-  for (let i = 0; i < 6; i++) await page.click("#undo")
+  for (let i = 0; i < 6; i++) await press("Undo")
   await page.waitForTimeout(100)
   check("everything can be undone", await dark() === 0)
-  for (let i = 0; i < 6; i++) await page.click("#redo")
+  for (let i = 0; i < 6; i++) await press("Redo")
   await page.waitForTimeout(100)
   check("and done again", await dark() === full && full > 1000)
-  await page.click("#stop")
-  await page.waitForSelector("#studio", { state: "hidden" })
-  await page.click("#draw")
+  await press("Mix a color")
+  await shot("5-mix")
+  await page.goBack()
+  await until("the draft is kept", s => s.phone.draft !== "")
+  check("back leaves the studio, and the draft waits", await shows("Continue drawing"))
+  await shot("6-draft")
+  await press("New sheet")
+  check("a draft is not dropped at once", await shows("Drop the old one?"))
+  await press("Continue drawing")
   await page.waitForTimeout(300)
   check("the draft is there again", Math.abs(await dark() - full) < full / 50)
-  await page.click("#done")
-  await page.waitForFunction(() => document.querySelectorAll("#drawings .picture").length === 2)
-  await shot("4-today")
+  await press("Keep")
+  await until("two drawings", s => s.names.length === 2)
+  await shot("7-home")
 
   // The clock.
-  await page.click("#timer")
+  await press("Start the clock")
   await page.clock.fastForward("12:00")
-  check("the clock runs", (await page.textContent("#timer")).startsWith("Stop 12:0"))
-  await page.click("#timer")
+  await page.waitForTimeout(1200)
+  check("the clock runs", await page.getByText(/^12:0\d$/).count() === 1)
+  await shot("8-clock")
+  await press("Stop the clock")
+  check("the minutes are kept", (await state()).phone.timer === 0)
 
   // More days, and the rounds.
   const day = async date => {
     await page.clock.setSystemTime(new Date(date + "T18:00:00"))
     await page.reload()
-    await page.waitForFunction(() => document.getElementById("day").textContent)
+    await button("Home").waitFor()
+    await still()
   }
   for (const [date, hue] of [["2027-01-05", 200], ["2027-01-07", 100], ["2027-01-09", 340]]) {
     await day(date)
     await take({ hue })
   }
-  await day("2027-01-09")
-  check("a round for Monday is open", await count("#open button") === 1)
-  await page.click("#open button")
-  await shot("5-round")
-  await page.locator("#candidates .main").nth(1).click()
-  await page.waitForFunction(() => !document.querySelector("#open button"))
-  await open("week")
-  await shot("6-week")
-  check("the collage has all of the week", await count("#collage figure") === 5)
+  check("a round for Monday is open", await shows("Choose your best: Monday, 4 January"))
+  await press("Choose your best: Monday, 4 January")
+  await shot("9-round")
+  await press("This one", 1)
+  check("and then it is not", !await shows("Choose your best: Monday, 4 January"))
+  await press("Diary")
+  check("the month", await says("January"))
+  await shot("a-month")
+  await press("Monday, 4 January, 2 drawings")
+  check("a day with more leads to its week", await says("4 to 10 January"))
+  await shot("b-week")
   await day("2027-01-12")
   await take({ hue: 260 })
-  check("a round for the week is open", await count("#open button") === 1)
-  await page.click("#open button")
-  check("the winners of the days compete", await count("#candidates .picture") === 4)
-  await page.locator("#candidates .main").first().click()
-  await page.waitForFunction(() => !document.querySelector("#open button"))
-  await open("week")
-  await page.click("#before")
-  await page.waitForFunction(() => document.getElementById("week_title").textContent === "4 to 10 January")
-  await shot("7-week")
+  await press(/^Choose your best: 4 to 10/)
+  check("the winners of the days compete", await button("This one").count() === 4)
+  await press("This one")
+  await press("Diary")
+  await press("Week")
+  await press("The week before")
+  await shot("c-week")
+  await press("Month")
+  await press("The month before")
+  check("no month before the first one", !await says("December"))
   await day("2027-07-02")
   await take({ hue: 60 })
-  check("the month and nothing else is open", await count("#open button") === 1)
-  await page.click("#open button")
-  await page.locator("#candidates .main").first().click()
-  await page.waitForFunction(() => !document.querySelector("#open button"))
-  await open("best")
-  await shot("8-best")
-  check("the best so far", await count("#reigning .picture") === 1)
-  await page.locator("#bests button").first().click()
-  await shot("9-half")
-  check("the best of the half-year competes again", await count("#candidates .picture") === 2)
-  await page.click("#later")
-  await page.click("#reigning .picture")
-  await page.locator("#stars button").nth(3).click()
-  await page.waitForFunction(() => document.querySelectorAll("#stars .lit").length === 4)
-  await page.fill("#one_words", "The house on the hill")
-  await shot("a-one")
-  await page.click("#one_close")
-  await open("settings")
-  await page.check("#on")
-  await page.fill("#time", "19:30")
-  await page.waitForFunction(() => JSON.parse(localStorage["reminder draw"] ?? "{}").hour === 19)
-  await shot("b-settings")
+  check("the month and nothing else is open", (await state()).open.map(r => r.kind).join() === "month")
+  await press(/^Choose your best/)
+  await press("This one")
+  await press("Diary")
+  await press("Best")
+  check("the best so far", await says("The best so far"))
+  await shot("d-best")
+  await press("Choose from 2")
+  await shot("e-half")
+  check("the best of the half-year competes again", await button("This one").count() === 2)
+  await press("Later")
+  await press("Home")
+  await press("Drawing of Friday, 2 July")
+  await press("4 stars")
+  await write(/^Words:/, "The house on the hill")
+  await shot("f-one")
+  const d = Object.values((await state()).drawings).at(-1)
+  check("stars and words are kept", d.stars === 4 && d.words === "The house on the hill")
+  await press("Done")
+
+  await press("Settings")
+  await press("A drawing on 5 days of the week")
+  await write(/^How many/, "3")
+  check("the goals are kept", JSON.stringify((await state()).goal) === '{"kind":"drawings","many":3,"days":5}')
+  await write(/^How many/, "1")
+  await press("Remind me to draw")
+  await write(/^Remind me at/, "19:30")
+  await shot("g-settings")
   const reminder = await page.evaluate(() => JSON.parse(localStorage["reminder draw"]))
-  check("who has drawn today is reminded tomorrow", reminder.minute === 30 && reminder.from === new Date("2027-07-03T00:00:00").getTime())
+  check("who has drawn today is reminded tomorrow", reminder.hour === 19 && reminder.minute === 30 && reminder.from === new Date("2027-07-03T00:00:00").getTime())
   // The first one waits until the user has allowed it.
   await page.evaluate(() => { localStorage.not_allowed = "yes" })
-  await page.click("#try")
+  await press("Send one now")
   await page.evaluate(() => {
     localStorage.removeItem("reminder try")
     localStorage.removeItem("not_allowed")
   })
   await page.clock.runFor(1000)
   check("the trial comes after the permission", await page.evaluate(() => "reminder try" in localStorage))
-  await page.emulateMedia({ colorScheme: "dark" })
-  await open("today")
-  await shot("c-dark")
+  await page.goBack()
+  await page.waitForTimeout(300)
+  check("back leads home", await shows(/^Draw another one/))
+
+  }
+  if (part === "looks") {
+  await take({})
+  await take({ hue: 200 })
+  await press("Drawing of Monday, 4 January")
+  await write(/^Words:/, "The house on the hill")
+  await press("Done")
+  await press("Settings")
+  await press("Remind me to draw")
+  // Light, large letters, small and wide screens.
   await page.emulateMedia({ colorScheme: "light" })
+  await page.waitForTimeout(200)
+  await shot("h-light")
+  const look = async (name, wide, high, letters) => {
+    await page.setViewportSize({ width: wide, height: high })
+    await page.evaluate(l => {
+      ruler.style.fontSize = l * 100 + "px"
+      tell({ do: "size" })
+    }, letters)
+    await page.waitForTimeout(250)
+    for (const view of ["Home", "Diary", "Settings"]) {
+      await press(view)
+      await shot(`${name}-${view.toLowerCase()}`)
+      const out = await page.evaluate(() => [...document.querySelectorAll("button")].filter(b => b.offsetWidth && b.offsetWidth < 24).map(b => b.textContent))
+      check(`${name}: nothing in ${view} is too narrow to touch ${out}`, out.length === 0)
+    }
+  }
+  await look("i-small", 320, 568, 1.3)
+  await look("j-wide", 1100, 720, 1)
+  await look("l-lying", 820, 407, 1)
+  await press("Home")
+  await press(/^Draw another one/)
+  await shot("l-lying-studio")
+  await press("Close")
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" })
+  await look("k-dark", 407, 820, 1)
 
   // Delete it.
-  await page.click("#drawings .picture")
-  await page.click("#one_remove")
-  await page.click("#one_remove")
-  await page.waitForFunction(() => !document.querySelector("#drawings .picture"))
-  check("its file is gone", fs.readdirSync(path.join(home, "saved")).filter(f => f.endsWith(".jpg")).length === 6)
+  await press("Home")
+  await press("The house on the hill")
+  await press("Delete")
+  await press("Delete it for ever?")
+  await until("it is gone", s => s.names.length === 1)
+  check("its file is gone", fs.readdirSync(path.join(home, "saved")).filter(f => f.endsWith(".jpg")).length === 1)
+  }
   await browser.close()
+}
+
+// In Kravo a name given inside a function takes the place of a function of that name in the same
+// file. It happened once, so it is looked for here.
+for (const file of ["screens.kv", "look.kv", "diary.kv", "days.kv", "kgp/ui.kv"]) {
+  const text = fs.readFileSync(path.join(root, file), "utf8"), names = [...text.matchAll(/^to (\w+)\(/gm)].map(m => m[1])
+  for (const name of names) if (new RegExp(`^ +(${name} = |for each ${name}(,| in | from ))`, "m").test(text)) check(`${file}: ${name} is a function and something else`, false)
 }
 
 server.listen(0, async () => {

@@ -1,0 +1,1064 @@
+# The screens of Drawnday, written with the building blocks of kgp/ui.kv. Each event comes to
+# answer(), changes what is kept in NOW or in the diary, and the screen is described again.
+# What only the phone can do (the camera, the sheet of the studio) goes back as a wish.
+use math
+use json
+use sys.fs
+use "./kgp/ui.kv"
+use "./look.kv"
+use "./diary.kv"
+
+const SIDE = 24
+const NOW = {
+    view: "intro", motion: "cut", over: none, first: true,
+    week: none, month: none,            # other times than the present ones
+    sure: "",                           # what was touched once and asks for a second touch
+    trouble: "", trouble_until: 0,
+    typing: "",
+    photo: {words: "", clean: true, way: "photo"},
+    dark: true, today: "", time: 0, tomorrow: 0, may_notify: true,
+    opened: "", intro_until: 0, turn: none, arriving: false, hero: "", wishes: [], actions: {}, d: none, d_of: "", c: {}
+}
+const PEN = {
+    open: false, kind: "Pen", color: "#2b2622", top: true, mixing: false, hue: 0, gray: 40, light: 50, undo: false, redo: false, room: 0,
+    size: {Pencil: 12, Pen: 14, Marker: 45, Brush: 60, Eraser: 50},
+    strength: {Pencil: 70, Pen: 100, Marker: 45, Brush: 60, Eraser: 100}
+}
+const INKS = ["#2b2622", "#7a7168", "#ffffff", "#b8391f", "#e8833a", "#f0c23c", "#6c8f3c", "#2f7d6d", "#3b78b5", "#3a3f86", "#8a4b8f", "#d98aa0", "#7c4a2b", "#e9c9a5"]
+const VIEWS = ["home", "month", "week", "best", "settings"]
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+to many(n, one): return "{n} {one}" + ui.pick(n is 1, "", "s") end
+to wish(name, value = none): NOW.wishes.add([name, value]) end
+to change(q):
+    q.today = NOW.today
+    NOW.d = diary.answer(q)
+end
+to remember(new): change({what: "phone", set: new}) end
+
+# --- small parts ---
+
+to body(words): return ui.text(words).color(NOW.c.ink) end
+to quiet(words, size = 14): return ui.text(words).size(size).color(NOW.c.quiet) end
+to title(words, size = 20): return ui.text(words).font("title").size(size).color(NOW.c.ink) end
+
+# Words that can be pressed.
+to plain(words, action, color = none):
+    return ui.div().at_least(48).justify("middle").children([ui.text(words).color(color otherwise NOW.c.ink)]).on_press(action)
+end
+
+# The one filled button of a page: a cut piece.
+to solid(words, action):
+    return ui.div().at_least(50).pads(8, 30).justify("middle").cut().bg(NOW.c.ink).on_press(action).children([
+        ui.text(words).font("strong").color(NOW.c.ground).centered()
+    ])
+end
+
+to icon(name, size = 22, color = none, thick = 1.6):
+    lines = []
+    match name:
+        "home" -> lines = [[10, 3, 20, 3, 14, 21, 4, 21, 10, 3]]
+        "pen" -> lines = [[4, 20, 6, 14, 17, 3, 21, 7, 10, 18, 4, 20]]
+        "diary" -> lines = [[7, 4, 13, 4, 8, 20, 2, 20, 7, 4], [16, 4, 22, 4, 17, 20, 11, 20, 16, 4]]
+        "settings" -> lines = [[3, 8, 12, 8], [18, 8, 21, 8], [3, 16, 6, 16], [12, 16, 21, 16], ui.circle(15, 8, 3), ui.circle(9, 16, 3)]
+        "before" -> lines = [[15, 5, 8, 12, 15, 19]]
+        "next" -> lines = [[9, 5, 16, 12, 9, 19]]
+        "less" -> lines = [[5, 12, 19, 12]]
+        "more" -> lines = [[5, 12, 19, 12], [12, 5, 12, 19]]
+    end
+    return ui.strokes(lines, 24, 24).width(size).height(size).color(color otherwise NOW.c.ink).set("thick", thick)
+end
+
+to icon_button(name, label, action, off = false):
+    look_ = icon(name, 24)
+    if off: look_ = icon(name, 24, NOW.c.line) end
+    return ui.div().width(48).height(48).items("middle").justify("middle").children([look_]).label(label).off(off).on_press(action)
+end
+
+to badge(right = 0):
+    return ui.div().absolute(none, none, right, 0).pads(1, 10).bg(NOW.c.ink).children([ui.text("best").font("strong").size(12.5).color(NOW.c.ground)])
+end
+
+# A drawing. A touch opens it, when nothing else is said.
+to drawing(name, action = none):
+    d = NOW.d.drawings[name]
+    words = d.words
+    if words is empty: words = "Drawing of {d.title}" end
+    return ui.picture(name).color(NOW.c.raised).label(words).on_press(action otherwise when(): open_one(name) end)
+end
+
+to switch(words, on, action, size = 20):
+    c = NOW.c
+    knob = ui.div().key("knob {words}").glide().absolute(ui.pick(on, 24, 6), 4).width(28).height(20).cut().bg(c.ground)
+    return ui.div().row().at_least(52).gap(16).items("middle").label(words).chosen(on).on_press(action).children([
+        title(words, size).grow(),
+        ui.div().width(60).height(28).cut().bg(ui.pick(on, c.ink, c.line)).children([knob])
+    ])
+end
+
+# One of several words; the line below it glides to the chosen one.
+to choices(name, list, now_, action):
+    return ui.div().row().gap(24).children(list.map(when(pair):
+        on = pair[0] is now_
+        mark = none
+        if on: mark = ui.div().key("mark {name}").glide().absolute(0, none, 0, 4).height(2).bg(NOW.c.ink) end
+        return ui.div().at_least(48).justify("middle").chosen(on).on_press(when(): action(pair[0]) end).children([
+            ui.text(pair[1]).color(ui.pick(on, NOW.c.ink, NOW.c.quiet)), mark
+        ])
+    end))
+end
+
+# Seven leaning pieces: [words, spoken, is it on, what it does]
+to pieces(list):
+    c = NOW.c
+    return ui.div().row().gap(-14).children(list.map(when(p):
+        return ui.div().grow().height(48).cut().justify("middle").bg(ui.pick(p[2], c.ink, c.raised)).label(p[1]).chosen(p[2]).on_press(p[3]).children([
+            ui.text(p[0]).font(ui.pick(p[2], "strong", "plain")).color(ui.pick(p[2], c.ground, c.quiet)).centered()
+        ])
+    end))
+end
+
+to slider(words, part, action):
+    c = NOW.c
+    room = PEN.room
+    return ui.div().row().gap(14).items("middle").children([
+        quiet(words).width(76),
+        ui.div().grow().height(42).label(words).on_slide(part, action).children([
+            ui.div().absolute(0, 20, 0).height(2).bg(c.line),
+            ui.div().absolute(0, 20).width(math.max(0, room * part)).height(2).bg(c.ink),
+            ui.div().absolute(part * (room - 20), 9).width(20).height(24).cut().bg(c.ink)
+        ])
+    ])
+end
+
+# The size for one line of a title: this one, or as large as the room allows.
+to fitting(words, size, room): return math.min(size, room / ui.width_of(words, "title", 1) / ui.SCREEN.text) end
+
+# On a wide screen a page is not wider than this, and stands in the middle.
+to page_wide(): return math.min(720, ui.SCREEN.wide) end
+to middle(n): return ui.div().grow().row().justify("middle").children([n.width(page_wide())]) end
+
+to section(kids): return ui.div().pads(0, SIDE).children(kids) end
+to rule(): return ui.div().height(1).bg(NOW.c.line) end
+
+# --- moving between pages ---
+
+to go(view):
+    if view is NOW.view: return none end
+    order = {}
+    for each i from 0 to length of VIEWS - 1: order[VIEWS[i]] = i end
+    NOW.motion = ui.pick(order.get(view, 0) < order.get(NOW.view, -1), "cut_back", "cut")
+    NOW.view = view
+    NOW.arriving = true
+    NOW.turn = none
+    NOW.week = none
+    NOW.month = none
+    NOW.sure = ""
+end
+
+to open_one(name):
+    NOW.over = {kind: "one", name: name}
+    NOW.sure = ""
+end
+to open_round(r): NOW.over = {kind: "round", round: r} end
+to shut():
+    NOW.over = none
+    NOW.sure = ""
+    NOW.typing = ""
+end
+to draw_now():
+    shut()
+    PEN.open = true
+    PEN.undo = false
+    PEN.redo = false
+    wish("studio", NOW.d.phone.draft)
+end
+
+# --- home ---
+
+to home_page():
+    c = NOW.c
+    d = NOW.d
+    w = ui.SCREEN.wide
+    is_wide = w is at least 720
+    u = math.min(w, 460) / 393
+    draft = d.phone.draft
+    last_one = ""
+    if d.names is not empty: last_one = d.names[-1] end
+
+    # A drawing that is not finished, or the last one of today, or an empty sheet.
+    sheet = ui.div().bg(c.sheet).label("An empty sheet: draw on it").on_press(draw_now).key("hero empty")
+    if draft is not empty:
+        sheet = ui.picture(draft).color(c.sheet).label("Your drawing that is not finished").on_press(draw_now).key("hero {draft}")
+    else if last_one is not empty:
+        sheet = drawing(last_one).key("hero {last_one}")
+    end
+    sheet.cut(true, false).absolute(82 * u, 30 * u).width(ui.pick(is_wide, 311 * u, w - 82 * u)).height(370 * u)
+    # It slides in when there is another one than before.
+    if sheet.s.key is not NOW.hero: sheet.enter("slide") end
+    NOW.hero = sheet.s.key
+
+    goal = d.goal.many
+    part = math.min(1, d.done / goal)
+    behind = ui.curve([280, 62, 206, 66, 172, 104, 168, 140, 160, 200, 330, 226, 420, 282])
+    before = ui.curve([420, 282, 330, 364, 120, 360, 54, 438])
+    of_day = when(points, name, span, colors): return ui.strokes([points], 393, 400).absolute(0, 0).width(393 * u).height(400 * u).set("thick", 3.5).set("colors", colors).set("part", part).set("span", span).key(name) end
+    track = when(points): return ui.strokes([points], 393, 400).absolute(0, 0).width(393 * u).height(400 * u).set("thick", 3.5).color(c.line) end
+
+    names = d.title.split(", ")
+    day = ui.div().absolute(22, 112 * u).label(d.title).children([
+        title(names[0].slice(0, 3), fitting(names[0].slice(0, 3), 66, 128 * u)), quiet(names[1], 16).width(200)
+    ])
+    slab = ui.div().absolute(42 * u, 30 * u).width(194 * u).height(370 * u).cut().bg(c.raised)
+    if NOW.first: slab.key("slab").enter("drift") end
+    stage = ui.div().height(400 * u).children([
+        slab,
+        track(behind), of_day(behind, "behind", [0, 0.5], [c.cyan, c.violet]),
+        sheet,
+        track(before), of_day(before, "before", [0.5, 1], [c.violet, c.pink]),
+        day
+    ])
+
+    what = "Start drawing"
+    more = "Or bring in something from paper"
+    if last_one is not empty:
+        what = "Draw another one"
+        more = "On a new sheet"
+    end
+    if draft is not empty:
+        what = "Continue drawing"
+        more = "It is not finished yet"
+    end
+    begin = ui.div().row().gap(18).items("middle").label(what).on_press(draw_now).children([
+        ui.div().width(60).height(60).round(30).bg(c.pink).items("middle").justify("middle").children([icon("pen", 26, c.on_pink)]),
+        ui.div().grow().gap(2).children([title(what, 24), quiet(more)])
+    ])
+
+    fresh = none
+    if draft is not empty:
+        words = "New sheet"
+        if NOW.sure is "fresh": words = "Drop the old one?" end
+        fresh = plain(words, when():
+            if NOW.sure is "fresh":
+                NOW.sure = ""
+                remember({draft: ""})
+                draw_now()
+            else:
+                NOW.sure = "fresh"
+            end
+        end)
+    end
+    clock = none
+    running = none
+    if d.phone.timer is 0:
+        clock = plain("Clock", when(): remember({timer: NOW.time}) end).label("Start the clock")
+    else:
+        spent = math.floor((NOW.time - d.phone.timer) / 1000)
+        seconds = "{spent % 60}"
+        if length of seconds is 1: seconds = "0" + seconds end
+        running = ui.div().row().items("middle").justify("between").pads(4, 0).children([
+            title("{math.floor(spent / 60)}:{seconds}", 44), plain("Stop the clock", stop_clock)
+        ])
+    end
+    ways = ui.div().row().justify("between").children([
+        fresh,
+        plain("Photo", when(): wish("camera") end).label("Take a photo"),
+        plain("File", when(): wish("file") end).label("Choose a file"),
+        clock
+    ])
+
+    rounds = d.open.slice(0, 3).map(when(r):
+        return ui.div().row().at_least(52).gap(12).items("middle").line_above(c.line).on_press(when(): open_round(r) end).children([
+            body("Choose your best: {r.title}").grow(), icon("next", 20)
+        ])
+    end)
+
+    unit = d.goal.kind.slice(0, -1)
+    so_far = "of {many(goal, unit)} today"
+    if d.done is at least goal: so_far = "{many(d.done, unit).split(" ")[1]} today" end
+    streak = none
+    if d.row > 1: streak = body("{d.row} days in a row") end
+    done = ui.div().row().gap(10).items("middle").label("{d.done} {so_far}").children([title("{d.done}", 44), quiet(so_far, 16)])
+    count = ui.div().gap(4).pads(14, 0).children([done, streak])
+    if ui.SCREEN.text < 1.2: count.row().items("middle").justify("between") end
+
+    best = none
+    if length of d.names > 1:
+        for each day_ in d.week.days:
+            if day_.title is d.title: best = day_.best end
+        end
+    end
+    all = d.drawings.keys()
+    all.reverse()
+    strip = ui.div().row().scroll("x").pads(0, SIDE).gap(8 - 108 * ui.SCREEN.lean).key("strip").children(all.slice(0, 12).map(when(name):
+        p = drawing(name).width(148).height(108).cut()
+        if name is best: p.children([badge(50)]) end
+        return p
+    end))
+    if all is empty: strip = none end
+
+    parts = [begin, ways, running]
+    # There the button stands at the end of the line, unless that is below the screen.
+    under_sheet = is_wide and ui.SCREEN.high is at least 560
+    if under_sheet: parts = [ways, running] end
+    for each r in rounds: parts.add(r) end
+    parts.add(rule())
+    parts.add(count)
+    if NOW.first: ui.spaced(parts, "rise", look.STEP) end
+    below = ui.div().padding(10, 0, 24, 0).gap(4).children([section(parts), strip])
+    # On a wide screen the sheet and its line stand on the left, and the rest beside them.
+    if is_wide:
+        left = ui.div().width(460).scroll("x").key("left").children([stage])
+        if under_sheet: left.children([section([begin]).padding(10, SIDE, 24, SIDE)]) end
+        return ui.div().row().items("start").children([left, below.grow().padding(30, 0, 24, 0)])
+    end
+    return ui.div().children([stage, below])
+end
+
+to stop_clock():
+    # Nobody draws longer than 600 minutes; the clock was forgotten.
+    spent = math.min(600, math.round((NOW.time - NOW.d.phone.timer) / 60000))
+    remember({timer: 0})
+    if spent > 0: change({what: "minutes", many: spent}) end
+end
+
+# --- the diary ---
+
+to turning(what, by):
+    return when():
+        n = {month: NOW.month otherwise NOW.d.month, week: NOW.week otherwise NOW.d.week}[what].number + by
+        NOW[what] = diary.answer({what: what, number: n, today: NOW.today})
+        NOW.turn = ui.pick(by < 0, "cut_back", "cut")
+    end
+end
+
+# Another month or week comes in from its side.
+to turned(n):
+    if NOW.turn is not none: n.enter(NOW.turn) end
+    NOW.turn = none
+    return n
+end
+
+to head(above, name, size, what, page):
+    return ui.div().row().items("end").children([
+        ui.div().grow().children([above, title(name, size)]),
+        icon_button("before", "The {what} before", turning(what, -1), page.number is at most page.first),
+        icon_button("next", "The {what} after", turning(what, 1), page.number is at least NOW.d[what].number)
+    ])
+end
+
+# Words on the left, a picture cut on the right, up to the edge of the screen.
+to feature(name, words, more, tall, action = none):
+    w = page_wide()
+    return ui.div().height(tall).children([
+        drawing(name, action).cut(true, false).absolute(none, 0, 0).width(w * 0.8).height(tall),
+        ui.div().absolute(SIDE, 4).width(w * 0.2 + tall * ui.SCREEN.lean * 0.62 - SIDE).gap(10).children([title(words, 25), quiet(more)])
+    ])
+end
+
+to month_page():
+    c = NOW.c
+    m = NOW.month otherwise NOW.d.month
+    w = (inner_width() - 12) / 7
+    lean = 48 * ui.SCREEN.lean
+    high = 48 + math.round(19 * ui.SCREEN.text)
+    cells = []
+    repeat m.lead times: cells.add(ui.div().width(w)) end
+    # A week without a drawing needs no room for one.
+    drawn = {}
+    for each day in m.days:
+        if day.names is not empty or is_today(m, day): drawn["{day.week}"] = true end
+    end
+    for each day in m.days: cells.add(day_cell(m, day, w, lean, ui.pick(drawn.has("{day.week}"), high, 32))) end
+    weeks = []
+    for each i from 0 to math.ceil(length of cells / 7) - 1: weeks.add(ui.div().row().children(cells.slice(i * 7, i * 7 + 7))) end
+    heads = ui.div().row().children(["M", "T", "W", "T", "F", "S", "S"].map(when(day): return quiet(day, 12.5).width(w + lean).centered() end)).gap(-lean)
+    below = none
+    r = m.round
+    n = length of r.candidates
+    if r.best is not none:
+        action = none
+        more = "The only one so far"
+        if n > 1:
+            more = "Chosen from {n}"
+            action = when(): open_round(r) end
+        end
+        below = feature(r.best, "Best of the month", more, 250, action)
+    else if n > 1:
+        below = section([solid("Choose the best of this month", when(): open_round(r) end)])
+    end
+    return ui.div().gap(18).padding(8, 0, SIDE, 0).children([
+        section([head(quiet(m.year, 16), m.month, fitting(m.month, 53, inner_width() - 100), "month", m)]),
+        section([heads]),
+        turned(ui.div()).pads(0, SIDE).gap(10).key("month {m.number}").children(weeks),
+        ui.div().height(4), below
+    ])
+end
+
+to is_today(m, day): return m.number is NOW.d.month.number and day.title is NOW.d.title end
+
+to day_cell(m, day, w, lean, high):
+    c = NOW.c
+    today = is_today(m, day)
+    has = length of day.names
+    number = ui.text(day.number).size(12.5).font(ui.pick(today, "strong", "plain")).color(ui.pick(today, c.ink, c.quiet)).width(w + lean).centered()
+    cell = ui.div().width(w).height(high).children([number])
+    piece = none
+    if has > 0:
+        action = when(): open_one(day.names[0]) end
+        if has > 1:
+            action = when():
+                go("week")
+                NOW.week = diary.answer({what: "week", number: day.week, today: NOW.today})
+            end
+        end
+        piece = ui.picture(day.best otherwise day.names[-1]).color(c.raised).label("{day.title}, {many(has, "drawing")}").on_press(action)
+    else if today:
+        piece = ui.div().bg(c.sheet).label("{day.title}, nothing yet: draw").on_press(draw_now)
+    end
+    if piece is not none: cell.children([piece.absolute(0, high - 48).width(w + lean - 6).height(48).cut()]) end
+    return cell
+end
+
+to week_page():
+    c = NOW.c
+    w = NOW.week otherwise NOW.d.week
+    all = []
+    first = []
+    drawn = 0
+    for each day in w.days:
+        if day.names is not empty: drawn += 1 end
+        for each name in day.names:
+            # The best one comes first.
+            if name is not w.best: all.add([name, day]) end
+            if name is w.best: first = [[name, day]] end
+        end
+    end
+    for each item in all: first.add(item) end
+    all = first
+    marks = ui.div().row().gap(-5).children(w.days.map(when(day): return ui.div().width(22).height(24).cut().bg(ui.pick(day.names is empty, c.line, c.ink)) end))
+    goal = NOW.d.goal.days
+    words = "Drawn on {many(drawn, "day")}"
+    if goal > 0: words = "{drawn} of {many(goal, "day")}" end
+
+    # A collage on six columns: the best over all of them, and days with many share a row.
+    rows = []
+    used = 6
+    i = 0
+    for each item in all:
+        span = ui.pick(length of all > 4 and length of item[1].names > 2, 2, 3)
+        if item[0] is w.best or (i is 0 and length of all % 2 is 1 and w.best is none): span = 6 end
+        if used + span > 6:
+            rows.add(ui.div().row().gap(8))
+            used = 0
+        end
+        used += span
+        wide = (inner_width() + 8) * span / 6 - 8
+        p = drawing(item[0]).height(wide)
+        won = item[0] is w.best
+        if w.best is none and length of item[1].names > 1: won = item[0] is item[1].best end
+        if won: p.children([badge()]) end
+        rows[-1].children([ui.div().width(wide).gap(4).children([p, quiet(item[1].title.split(",")[0], 13)])])
+        i += 1
+    end
+
+    choose = none
+    for each kind in NOW.d.bests:
+        for each r in kind.rounds:
+            if kind.kind is "week" and r.number is w.number and length of r.candidates > 1:
+                choose = week_choice(r)
+            end
+        end
+    end
+    empty = none
+    if all is empty: empty = quiet("Nothing was drawn in this week.", 16) end
+    return section([
+        head(none, w.title, 32, "week", w),
+        ui.div().row().gap(16).items("middle").children([marks, quiet(words, 16)]),
+        turned(ui.div()).gap(12).key("week {w.number}").children(rows),
+        empty, choose
+    ]).gap(22).padding(8, SIDE, SIDE, SIDE)
+end
+
+to week_choice(r):
+    words = "Choose the best of this week"
+    if r.best is not none: words = "Choose again" end
+    return solid(words, when(): open_round(r) end)
+end
+
+to best_page():
+    titles = {half: "Half a year", pair: "Two months", month: "Months", week: "Weeks"}
+    out = ui.div().gap(30).padding(8, 0, SIDE, 0)
+    king = NOW.d.reigning
+    if king is not none: out.children([feature(king, "The best so far", NOW.d.drawings[king].title, 360)]) end
+    for each kind in NOW.d.bests:
+        if kind.rounds is not empty:
+            rows = []
+            boxes = kind.rounds.map(best_box)
+            for each i from 0 to math.ceil(length of boxes / 3) - 1: rows.add(ui.div().row().gap(10).children(boxes.slice(i * 3, i * 3 + 3))) end
+            out.children([section([title(titles[kind.kind])]).gap(14).children(rows)])
+        end
+    end
+    if king is none: out.children([section([quiet("After your first drawing, the best of each week, month, two months and half a year stand here.", 16)])]) end
+    return out
+end
+
+to best_box(r):
+    w = (inner_width() - 20) / 3
+    n = length of r.candidates
+    action = none
+    if n > 1 or r.best is none: action = when(): open_round(r) end end
+    look_ = none
+    if r.best is not none:
+        look_ = drawing(r.best, action).height(w * 1.25)
+    else:
+        look_ = ui.div().height(w * 1.25).pad(8).bg(NOW.c.raised).justify("middle").on_press(action).children([body("Choose from {n}").centered()])
+    end
+    return ui.div().width(w).gap(6).children([look_, quiet(r.title, 13)])
+end
+
+# --- settings ---
+
+to set_goal(new):
+    g = NOW.d.goal
+    change({what: "goal", kind: new.get("kind", g.kind), many: new.get("many", g.many), days: new.get("days", g.days)})
+end
+
+to set_reminder(new):
+    r = NOW.d.reminder
+    change({what: "reminder", on: new.get("on", r.on), hour: new.get("hour", r.hour), minute: new.get("minute", r.minute), days: new.get("days", r.days)})
+end
+
+to clock_of(r):
+    two = when(n): return ui.pick(n < 10, "0{n}", "{n}") end
+    return "{two(r.hour)}:{two(r.minute)}"
+end
+
+to time_field(r):
+    return ui.div().items("start").children([title(clock_of(r), 44).line_below(NOW.c.line).label("Remind me at {clock_of(r)}").on_input("time", clock_of(r), when(value):
+        parts = value.split(":")
+        if length of parts is at least 2: set_reminder({hour: num(parts[0]), minute: num(parts[1])}) end
+    end)])
+end
+
+to settings_page():
+    d = NOW.d
+    r = d.reminder
+    amount = title("{d.goal.many}", 44).line_below(NOW.c.line).label("How many: {d.goal.many}").on_input("number", d.goal.many, when(value):
+        n = 0
+        try: n = num(value) catch e: n = 0 end
+        if n is an int and n is at least 1 and n is at most 600: set_goal({many: n}) end
+    end)
+    each_week = [1, 2, 3, 4, 5, 6, 7].map(when(n):
+        return ["{n}", "A drawing on {many(n, "day")} of the week", n is d.goal.days, when(): set_goal({days: ui.pick(n is d.goal.days, 0, n)}) end]
+    end)
+    week_words = "No goal for the week. Touch a number of days to set one."
+    if d.goal.days > 0: week_words = "A drawing on {many(d.goal.days, "day")} of the week. Touch it again to have no goal." end
+    reminding = [switch("Remind me to draw", r.on, when(): set_reminder({on: not r.on}) end)]
+    if r.on:
+        reminding.add(time_field(r))
+        # From Monday on; the reminder counts from Sunday.
+        reminding.add(pieces([1, 2, 3, 4, 5, 6, 0].map(when(i):
+            return [WEEKDAYS[i].slice(0, 1), WEEKDAYS[i], r.days[i] is "1", when():
+                days_ = r.days.slice(0, i) + ui.pick(r.days[i] is "1", "0", "1") + r.days.slice(i + 1)
+                if "1" in days_: set_reminder({days: days_}) end
+            end]
+        end)))
+        if not NOW.may_notify: reminding.add(quiet("Android does not let this app show notifications. Allow them in the phone's settings, under Apps.")) end
+    end
+    reminding.add(ui.div().items("start").children([plain("Send one now", when(): wish("try", {title: "Time to draw", words: "So a reminder looks."}) end)]))
+    return section([
+        title("Settings", 38),
+        ui.div().gap(6).children([title("Each day"), ui.div().row().gap(24).items("middle").children([amount.width(math.max(56, ui.natural(amount))), choices("kind", [["drawings", "drawings"], ["minutes", "minutes"]], d.goal.kind, when(kind): set_goal({kind: kind}) end)])]),
+        ui.div().gap(10).children([title("Each week"), pieces(each_week), quiet(week_words)]),
+        rule(),
+        ui.div().gap(12).children(reminding),
+        rule(),
+        quiet("Everything stays on this phone. The app has no access to the network. Android's own backup may keep a copy for you.")
+    ]).gap(24).padding(28, SIDE, SIDE, SIDE)
+end
+
+# --- what lies over the pages ---
+
+to inner_width(): return page_wide() - 2 * SIDE end
+
+to over_page(key, kids):
+    return ui.div().cover().bg(NOW.c.ground).key(key).enter("cut").leave("cut_back").children([middle(ui.div().children(kids))])
+end
+
+to one_page():
+    c = NOW.c
+    name = NOW.over.name
+    d = NOW.d.drawings[name]
+    wins = []
+    for each kind in NOW.d.bests:
+        for each r in kind.rounds:
+            if r.best is name: wins.add(r.title) end
+        end
+    end
+    won = none
+    if wins is not empty: won = quiet("Best of: {wins.join("; ")}") end
+    stars = ui.div().row().padding(0, 0, 0, -9).children([1, 2, 3, 4, 5].map(when(n):
+        return ui.div().width(48).height(48).justify("middle").label(many(n, "star")).chosen(n is at most d.stars).children([
+            ui.text("★").size(30).color(ui.pick(n is at most d.stars, c.ink, c.line)).centered()
+        ]).on_press(when(): change({what: "rate", name: name, stars: ui.pick(n is d.stars, 0, n)}) end)
+    end))
+    shown = body(d.words)
+    if d.words is empty: shown = quiet("A few words about it", 16) end
+    words = ui.div().at_least(48).justify("middle").line_below(ui.pick(NOW.typing is "words", c.ink, c.line)).label("Words: {d.words}").children([shown]).on_input("text", d.words, when(value):
+        change({what: "words", name: name, words: value.slice(0, 200)})
+    end)
+    delete = "Delete"
+    if NOW.sure is "delete": delete = "Delete it for ever?" end
+    return ui.div().cover().bg(c.ground).key("one").enter("fade").leave("fade").pad(SIDE).gap(10).children([
+        ui.picture(name).contain().grow().key("large {name}").enter("grow").label(ui.pick(d.words is empty, "Drawing", d.words)),
+        title(d.title, 28), won, stars, words,
+        ui.div().row().gap(20).items("middle").children([
+            plain(delete, when():
+                if NOW.sure is "delete":
+                    shut()
+                    change({what: "remove", name: name})
+                else:
+                    NOW.sure = "delete"
+                end
+            end).grow(),
+            solid("Done", shut).grow()
+        ])
+    ])
+end
+
+const ASK = {
+    day: "Which one is the best of this day?",
+    week: "These won their days. Which one is the best of the week?",
+    month: "These won their weeks. Which one is the best of the month?",
+    pair: "Two months. Which one is the best?",
+    half: "Half a year. The best one so far is here again: does it still win?"
+}
+
+to round_page():
+    r = NOW.over.round
+    w = (inner_width() - 14) / 2
+    boxes = r.candidates.map(when(name):
+        p = drawing(name).contain().height(w * 1.25)
+        if name is r.best: p.children([badge()]) end
+        note = none
+        if r.kind is "half" and name is NOW.d.reigning: note = quiet("The best so far") end
+        return ui.div().width(w).gap(10).children([p, note, solid("This one", when():
+            shut()
+            change({what: "choose", kind: r.kind, number: r.number, name: name})
+        end)])
+    end)
+    rows = []
+    for each i from 0 to math.ceil(length of boxes / 2) - 1: rows.add(ui.div().row().gap(14).items("end").children(boxes.slice(i * 2, i * 2 + 2))) end
+    return over_page("round", [
+        ui.div().grow().scroll("y").key("candidates {r.kind} {r.number}").pad(SIDE).gap(20).children([
+            ui.div().gap(8).children([title(r.title, 30), quiet(ASK[r.kind], 16)]),
+            ui.div().gap(22).children(rows)
+        ]),
+        section([rule(), plain("Later", shut)]).items("stretch")
+    ])
+end
+
+to photo_page():
+    p = NOW.photo
+    return over_page("photo", [
+        ui.div().grow().pad(SIDE).gap(10).children([
+            body(p.words),
+            ui.hole("photo").grow(),
+            switch("Even light, white paper", p.clean, when(): p.clean = not p.clean end, 17),
+            ui.div().row().children([plain("Turn", when(): wish("photo_turn") end).grow(), plain("Whole photo", when():
+                p.clean = false
+                wish("photo_whole")
+            end).grow()]),
+            ui.div().row().gap(20).children([plain("Cancel", when():
+                wish("photo_stop")
+                shut()
+            end).grow(), solid("Keep", when(): wish("photo_keep", p.clean) end).grow()])
+        ])
+    ])
+end
+
+to welcome_page():
+    g = NOW.over
+    step = ui.pick(g.kind_ is "minutes", 5, 1)
+    at = []
+    if g.remind: at = [time_field(NOW.d.reminder)] end
+    return over_page("welcome", [
+        ui.div().grow().scroll("y").key("welcome page").pad(SIDE).gap(22).children([
+            ui.div().height(ui.SCREEN.high * 0.04),
+            title("How much each day?", 42),
+            ui.div().row().items("middle").justify("between").children([
+                icon_button("less", "Less", when(): g.many = math.max(step, g.many - step) end, g.many is at most step),
+                title("{g.many}", 110).label("{g.many} {g.kind_}"),
+                icon_button("more", "More", when(): g.many = math.min(600, g.many + step) end)
+            ]),
+            choices("welcome", [["drawings", "Drawings"], ["minutes", "Minutes"]], g.kind_, when(kind):
+                if kind is not g.kind_: g.many = ui.pick(kind is "minutes", 15, 1) end
+                g.kind_ = kind
+            end),
+            rule(),
+            switch("Remind me", g.remind, when(): g.remind = not g.remind end)
+        ]).children(at).children([quiet("You can change this under Settings.")]),
+        ui.div().padding(8, SIDE, SIDE, SIDE).children([solid("Start", when():
+            change({what: "goal", kind: g.kind_, many: g.many, days: NOW.d.goal.days})
+            if g.remind: set_reminder({on: true}) end
+            remember({welcomed: true})
+            shut()
+        end)])
+    ])
+end
+
+# --- the studio ---
+
+to studio_page():
+    c = NOW.c
+    w = ui.SCREEN.wide
+    flat = ui.SCREEN.high < 560 and w > ui.SCREEN.high
+    PEN.room = ui.pick(flat, 340, w) - 2 * SIDE - 90
+    step = when(words, on, name): return plain(words, when(): wish(name) end, ui.pick(on, c.ink, c.line)).off(not on) end
+    upper = ui.div().row().justify("between").pads(0, 20).bg(c.ground).children([
+        plain("Close", when(): wish("studio_stop") end),
+        ui.div().row().gap(22).children([step("Undo", PEN.undo, "undo"), step("Redo", PEN.redo, "redo"), step("Fit", true, "fit")]),
+        ui.div().at_least(48).justify("middle").on_press(when(): wish("studio_keep") end).children([ui.text("Keep").font("strong").color(c.ink)])
+    ])
+    wave = ui.curve([6, 26, 16, 2, 26, 34, 40, 8])
+    looks = {Pencil: 1.5, Pen: 3.5, Marker: 10, Brush: 6, Eraser: 7}
+    kinds = ui.div().row().children(looks.keys().map(when(name):
+        on = name is PEN.kind
+        color = ui.pick(on, c.ink, c.quiet)
+        if name is "Marker": color = ui.pick(on, c.quiet, c.line) end
+        lines = [wave]
+        # The eraser is a line with a part taken out.
+        if name is "Eraser": lines = [wave.slice(0, 16), wave.slice(28)] end
+        return ui.div().grow().at_least(66).gap(4).items("middle").justify("middle").chosen(on).on_press(when(): PEN.kind = name end).children([
+            ui.strokes(lines, 46, 34).width(46).height(34).color(color).set("thick", looks[name]),
+            ui.text(name).size(13).font(ui.pick(on, "strong", "plain")).color(ui.pick(on, c.ink, c.quiet))
+        ])
+    end))
+    size = PEN.size[PEN.kind]
+    strength = PEN.strength[PEN.kind]
+    parts = [
+        kinds,
+        slider("Size", math.min(1, math.sqrt(math.max(0, size - 1)) * 0.07), when(v): PEN.size[PEN.kind] = math.pow(v * 100 / 7, 2) + 1 end),
+        slider("Strength", (strength - 5) / 95, when(v): PEN.strength[PEN.kind] = math.round(5 + v * 95) end)
+    ]
+    if PEN.mixing:
+        for each m in [["Color", "hue", 359], ["Gray", "gray", 100], ["Light", "light", 100]]:
+            parts.add(mixer(m[0], m[1], m[2]))
+        end
+    end
+    inks = INKS.map(when(ink):
+        return ink_button([ui.div().width(28).height(28).round(14).bg(ink).border(1, c.line)], ink is PEN.color, "Color {ink}", when(): PEN.color = ink end)
+    end)
+    wheel = ["#e5484d", "#f0c23c", "#30a46c", "#3b82f6", "#a855f7"].map(when(one): return ui.div().width(6).height(24).bg(one) end)
+    inks.add(ink_button([ui.div().row().children(wheel)], PEN.mixing, "Mix a color", when():
+        PEN.mixing = not PEN.mixing
+        if PEN.mixing: mix() end
+    end))
+    parts.add(ui.div().row().gap(14).items("middle").children([
+        ui.div().row().grow().scroll("x").key("inks").children(inks),
+        plain(ui.pick(PEN.top, "On top", "Under it"), when(): PEN.top = not PEN.top end)
+    ]))
+    desk = ui.hole("desk").grow()
+    tools = ui.div().bg(c.ground).padding(10, SIDE, 8, SIDE).gap(0).children(parts)
+    if flat:
+        tools.width(340).scroll("y").key("tools")
+        return ui.div().cover().key("studio").enter("cut").leave("cut_back").children([upper, ui.div().row().grow().children([desk, tools])])
+    end
+    return ui.div().cover().key("studio").enter("cut").leave("cut_back").children([upper, desk, tools])
+end
+
+to ink_button(kids, on, words, action):
+    mark = none
+    if on: mark = ui.div().absolute(4, 4).width(36).height(36).round(18).border(2, NOW.c.ink) end
+    return ui.div().width(44).height(44).items("middle").justify("middle").label(words).chosen(on).on_press(action).children(kids).children([mark])
+end
+
+to mixer(words, name, most):
+    return slider(words, PEN[name] / most, when(v):
+        PEN[name] = v * most
+        mix()
+    end)
+end
+
+# The color of the three sliders: hue, how gray, how light.
+to mix():
+    l = PEN.light / 100
+    a = (1 - PEN.gray / 100) * math.min(l, 1 - l)
+    out = "#"
+    for each n in [0, 8, 4]:
+        k = n + PEN.hue / 30
+        if k is at least 12: k -= 12 end
+        v = math.round(255 * (l - a * math.max(-1, math.min(k - 3, math.min(9 - k, 1)))))
+        digits = "0123456789abcdef"
+        out += digits[math.floor(v / 16)] + digits[v % 16]
+    end
+    PEN.color = out
+end
+
+# --- the name, once a day ---
+
+to intro_page():
+    c = NOW.c
+    # As large as the width allows.
+    size = math.min(112, (ui.SCREEN.wide - 44) / (ui.width_of("DRAWN", "name", 1) + 0.03))
+    i = 0
+    rows = []
+    for each word in ["DRAWN", "DAY"]:
+        letters = []
+        for each letter in word:
+            letters.add(ui.text(letter).font("name").size(size / ui.SCREEN.text).color(c.ink).enter("letter", 120 + i * look.STEP))
+            i += 1
+        end
+        # What comes up is hidden until it stands on the line.
+        rows.add(ui.div().scroll("x").row().key("name {word}").children(letters))
+    end
+    line = ui.curve([-10, 30, 70, -10, 150, 20, 140, 60, 130, 100, 260, 110, 410, 40])
+    return ui.div().cover().bg(c.ground).justify("middle").label("Drawnday").on_press(when(): arrive() end).children([
+        ui.div().pads(0, 22).children(rows),
+        ui.strokes([line], 393, 120).height(ui.SCREEN.wide * 120 / 393).set("thick", 3.5).set("colors", [c.cyan, c.violet, c.pink]).set("part", 1).set("span", [0, 1]).key("name line")
+    ])
+end
+
+to arrive():
+    if NOW.view is "intro": go("home") end
+    remember({intro: NOW.today})
+    if NOW.opened is "best":
+        go("week")
+    else if not NOW.d.phone.welcomed and NOW.d.drawings is empty:
+        NOW.over = {kind: "welcome", kind_: NOW.d.goal.kind, many: NOW.d.goal.many, remind: NOW.d.reminder.on}
+    end
+end
+
+# --- the whole screen ---
+
+to screen():
+    c = NOW.c
+    layers = []
+    # What covers the whole screen stands alone. While it comes or goes, the painter still has
+    # the frame from before.
+    if PEN.open:
+        layers.add(studio_page())
+    else if NOW.over is not none:
+        layers.add({one: one_page, round: round_page, photo: photo_page, welcome: welcome_page}[NOW.over.kind]())
+    else if NOW.view is "intro":
+        layers.add(intro_page())
+    else:
+        diary_ = NOW.view is in ["month", "week", "best"]
+        tabs = none
+        if diary_: tabs = ui.div().pads(8, SIDE).bg(c.ground).children([choices("diary", [["month", "Month"], ["week", "Week"], ["best", "Best"]], NOW.view, go)]) end
+        make = {home: home_page, month: month_page, week: week_page, best: best_page, settings: settings_page}[NOW.view]
+        laid = make()
+        if NOW.view is not "home" and ui.SCREEN.wide > page_wide(): laid = ui.div().items("middle").children([laid.width(page_wide())]) end
+        page = ui.div().grow().bg(c.ground).key("page {NOW.view}").children([
+            ui.div().grow().scroll("y").key("scroll {NOW.view}").children([laid])
+        ])
+        if NOW.arriving: page.enter(NOW.motion) end
+        NOW.arriving = false
+        place = NOW.view
+        if diary_: place = "month" end
+        tab = when(view, words, name, action):
+            on = view is place
+            color = ui.pick(on, c.ink, c.quiet)
+            return ui.div().grow().height(50 + math.round(18 * ui.SCREEN.text)).gap(4).items("middle").justify("middle").chosen(on).on_press(action).children([
+                icon(name, 22, color, ui.pick(on, 2.2, 1.6)), ui.text(words).size(12.5).color(color)
+            ])
+        end
+        nav = ui.div().row().pads(0, 12).bg(c.ground).line_above(c.line).children([
+            tab("home", "Home", "home", when(): go("home") end), tab("studio", "Studio", "pen", draw_now),
+            tab("month", "Diary", "diary", when(): go("month") end), tab("settings", "Settings", "settings", when(): go("settings") end)
+        ])
+        layers.add(ui.div().cover().bg(c.ground).children([tabs, page, nav]))
+        NOW.first = false
+    end
+    if NOW.trouble is not empty:
+        layers.add(ui.div().absolute(12, 12, 12).pads(14, 18).bg(c.ink).key("trouble").enter("fade").label(NOW.trouble).children([ui.text(NOW.trouble).color(c.ground)]))
+    end
+    return ui.div().children(layers)
+end
+
+# --- reminders ---
+
+# Who has drawn enough today is not reminded before tomorrow.
+to remind():
+    r = NOW.d.reminder
+    from = 0
+    if NOW.d.done is at least NOW.d.goal.many: from = NOW.tomorrow end
+    at = {title: "Time to draw", words: "Your sheet for today is still empty.", hour: r.hour, minute: r.minute, days: r.days, from: from}
+    wanted = json.stringify([r.on, at])
+    if wanted is NOW.d.phone.reminded: return none end
+    if r.on:
+        wish("remind", ["draw", at])
+        wish("remind", ["best", {title: "Choose your best", words: "Last week's drawings are waiting.", hour: r.hour, minute: r.minute, days: "0100000"}])
+    else:
+        wish("forget", "draw")
+        wish("forget", "best")
+    end
+    remember({reminded: wanted})
+end
+
+# --- events ---
+
+to event(q):
+    d = NOW.d
+    match q.do:
+        "start" -> start(q)
+        "press" -> touch(q.id, "press", none)
+        "slide" -> touch(q.id, "slide", q.part)
+        "input" -> touch(q.id, "input", q.value)
+        "typing" -> NOW.typing = ui.pick(q.on and NOW.over is not none, "words", "")
+        "back" -> back()
+        "opened" -> go("week")
+        "photo" -> begin_photo(q)
+        "kept" -> kept(q)
+        "draft" -> remember({draft: q.name})
+        "studio" -> studio_says(q)
+        "trouble" -> say_trouble(q.words)
+        default -> none
+    end
+end
+
+to start(q):
+    old = q.get("old", {})
+    if old is not empty: remember(old) end
+    NOW.opened = q.opened
+    # The page may begin anew while this program goes on.
+    PEN.open = false
+    shut()
+    NOW.view = "intro"
+    NOW.first = true
+    NOW.hero = ""
+    if NOW.d.phone.intro is NOW.today or q.opened is not empty: arrive() end
+    NOW.intro_until = NOW.time + look.INTRO
+end
+
+to touch(id, what, value):
+    if not NOW.actions.has(id): return none end
+    s = NOW.actions[id]
+    if not s.has(what) or s.get("off", false): return none end
+    if what is "press": s.press() end
+    if what is "slide":
+        f = s.slide[1]
+        f(value)
+    end
+    if what is "input":
+        f = s.input[2]
+        f(value)
+    end
+end
+
+to back():
+    if PEN.open:
+        wish("studio_stop")
+    else if NOW.over is not none and NOW.over.kind is not "welcome":
+        if NOW.over.kind is "photo": wish("photo_stop") end
+        shut()
+    else if NOW.view is not "home":
+        go("home")
+    end
+end
+
+to begin_photo(q):
+    NOW.photo = {clean: not q.whole, way: q.way, words: "Here is your sheet. Move a corner if it is not right."}
+    if q.whole:
+        NOW.photo.words = "No sheet of paper was found. Move the corners if there is one."
+    else if q.ink < 0.004:
+        NOW.photo.words = "Here is your sheet, but it looks empty. Are the corners right?"
+    end
+    NOW.over = {kind: "photo"}
+end
+
+to kept(q):
+    way = NOW.photo.way
+    if PEN.open:
+        way = "drawn"
+        PEN.open = false
+        remember({draft: ""})
+    end
+    shut()
+    change({what: "add", name: q.name, way: way})
+    go("home")
+end
+
+to studio_says(q):
+    if q.has("undo"):
+        PEN.undo = q.undo
+        PEN.redo = q.redo
+    end
+    if q.has("draft") and q.draft is not none: remember({draft: q.draft}) end
+    if q.get("closed", false): PEN.open = false end
+end
+
+to say_trouble(words):
+    NOW.trouble = words
+    NOW.trouble_until = NOW.time + 6000
+end
+
+to answer(q):
+    ui.SCREEN.wide = q.wide
+    ui.SCREEN.high = q.high
+    ui.SCREEN.text = q.text
+    for each name in ["today", "time", "tomorrow", "may_notify"]: NOW[name] = q[name] end
+    NOW.c = look.colors(q.dark)
+    NOW.wishes = []
+    # The diary is read again when something may have changed: at the start, and on a new day.
+    if NOW.d is none or NOW.d_of is not q.today or q.do is "start": change({what: "state"}) end
+    NOW.d_of = q.today
+    event(q)
+    if NOW.view is "intro" and q.do is not "start" and NOW.time is at least NOW.intro_until: arrive() end
+    if NOW.time is at least NOW.trouble_until: NOW.trouble = "" end
+    if NOW.view is not "intro": remind() end
+
+    out = ui.frame(screen())
+    NOW.actions = out.actions
+    out.remove("actions")
+    out.wishes = NOW.wishes
+    out.back = PEN.open or NOW.view is not "home" or NOW.over is not none
+    out.desk = NOW.c.desk
+    out.ground = NOW.c.ground
+    out.dark = q.dark
+    if PEN.open: out.pen = {kind: PEN.kind, color: PEN.color, layer: ui.pick(PEN.top, 1, 0), size: PEN.size[PEN.kind], strength: PEN.strength[PEN.kind]} end
+    if q.do is "start": out.motions = look.MOTIONS end
+    # When to ask again by itself, if ever.
+    wait = 0
+    if NOW.d.phone.timer > 0 and NOW.view is "home" and not PEN.open and NOW.over is none: wait = 1000 end
+    if NOW.trouble is not empty: wait = math.max(50, NOW.trouble_until - NOW.time) end
+    if NOW.view is "intro": wait = math.max(20, NOW.intro_until - NOW.time) end
+    out.again = wait
+    return out
+end
+
+# --- tests ---
+
+# What a phone sends with each event.
+to told(do, more = {}):
+    q = {do: do, wide: 412, high: 800, text: 1, dark: true, today: "2027-01-04", time: 1000000, tomorrow: 2000000, may_notify: true}
+    for each name in more: q[name] = more[name] end
+    return answer(q)
+end
+to press(id): return told("press", {id: id}) end
+to spoken(f):
+    out = f.taps.map(when(t): return t.name end)
+    for each t in f.says: out.add(t.name) end
+    return out
+end
+
+test "from the name to the first drawing":
+    f = told("start", {opened: ""})
+    assert spoken(f) is ["Drawnday"]
+    f = told("tick", {time: 1009000})
+    assert "How much each day?" in spoken(f)
+    press("More")
+    press("Remind me")
+    f = press("Start")
+    assert "0 of 2 drawings today" in spoken(f)
+    assert f.wishes.map(when(w): return w[0] end) is ["remind", "remind"]
+    f = press("Start drawing")
+    assert f.wishes is [["studio", ""]]
+    assert f.pen.kind is "Pen"
+    fs.mkdir("saved")
+    fs.write("saved/2027-01-04-1.jpg", "x")
+    f = told("kept", {name: "2027-01-04-1.jpg"})
+    assert "1 of 2 drawings today" in spoken(f)
+    assert length of f.groups < 64
+end

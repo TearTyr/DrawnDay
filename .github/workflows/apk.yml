@@ -35,10 +35,12 @@ jobs:
           set -euo pipefail
           (cd kravo && bash scripts/build.sh && ./kravo build android/apk.kv -o apk --allow-fs --allow-run)
 
-      - name: The diary counts and chooses as it should, and finds paper
+      - name: The diary counts and chooses, the look can be read, and the screens say what they should
         run: |
           set -euo pipefail
-          for f in days paper diary; do ./kravo/kravo test --allow-fs "$f.kv"; done
+          for f in days paper diary look kgp/ui; do ./kravo/kravo test --allow-fs "$f.kv"; done
+          # This one keeps a diary of its own.
+          (cp -r *.kv kgp "$RUNNER_TEMP" && cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/kravo/kravo" test --allow-fs screens.kv)
 
       - name: Walk through the app as a person would
         run: |
@@ -47,7 +49,10 @@ jobs:
           # Only for this check; the app itself needs nothing from outside.
           npm install --no-save --silent playwright@1.66.1
           npx playwright install --with-deps chromium > /dev/null
-          node tests/phone.js ./diary pictures
+          node tests/phone.js ./diary pictures looks > looks.txt 2>&1 & looks=$!
+          node tests/phone.js ./diary pictures || { cat looks.txt; exit 1; }
+          wait $looks || { cat looks.txt; exit 1; }
+          cat looks.txt
 
       - name: Build the app
         env:
@@ -125,16 +130,28 @@ jobs:
           adb install Drawnday.apk
           adb logcat -c
           adb shell am start -W -n app.drawnday/kravo.Screen
-          # What the page shows came from the Kravo program: the day and the goal.
+          # What is on the screen was described by the Kravo program, and drawn on the graphics
+          # card. First it asks for a goal; "Start" leads to the day.
+          find_words() {
+            for i in $(seq 40); do
+              sleep 3
+              adb shell uiautomator dump /data/local/tmp/screen.xml > /dev/null 2>&1 || true
+              adb shell cat /data/local/tmp/screen.xml > screen/words.xml 2>/dev/null || true
+              if grep -q "$1" screen/words.xml; then return 0; fi
+              # A slow machine: something of the phone itself does not answer. That is not ours.
+              if grep -q 'text="Wait"' screen/words.xml; then adb shell input keyevent KEYCODE_ENTER; fi
+            done
+            return 1
+          }
           found=
-          for i in $(seq 40); do
-            sleep 3
-            adb shell uiautomator dump /data/local/tmp/screen.xml > /dev/null 2>&1 || true
-            adb shell cat /data/local/tmp/screen.xml > screen/today.xml 2>/dev/null || true
-            if grep -q "0 of 1 drawing today" screen/today.xml; then found=yes; break; fi
-            # A slow machine: something of the phone itself does not answer. That is not ours.
-            if grep -q 'text="Wait"' screen/today.xml; then adb shell input keyevent KEYCODE_ENTER; fi
-          done
+          if find_words "How much each day"; then
+            adb exec-out screencap -p > screen/first.png
+            # The middle of the button "Start".
+            place=$(grep -oE '(text|content-desc)="Start"[^>]*bounds="[^"]*"' screen/words.xml | grep -oE '[0-9]+' | tail -4 | paste -sd' ')
+            read -r left top right low <<< "$place"
+            adb shell input tap $(((left + right) / 2)) $(((top + low) / 2))
+            if find_words "0 of 1 drawing today"; then found=yes; fi
+          fi
           adb exec-out screencap -p > screen/today.png
           adb logcat -d -v brief > screen/log.txt
           if [ -z "$found" ]; then

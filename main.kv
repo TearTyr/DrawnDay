@@ -1,6 +1,11 @@
-# The program of Drawnday: it answers the questions of the pages. The pages only show things
-# and take pictures; what is kept, counted and chosen is decided here.
+# The program of Drawnday. It describes the screens, and answers the other questions of the
+# page; what is kept, counted and chosen is decided here. The page only draws what it is given
+# and lends the camera and the sheet of the studio.
 use "./kravo/android/app.kv"
 use "./diary.kv"
+use "./screens.kv"
 
-app.serve(diary.answer)
+app.serve(when(q):
+    if q.what is "screen": return screens.answer(q) end
+    return diary.answer(q)
+end)

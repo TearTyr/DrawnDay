@@ -19,9 +19,9 @@ const encode = (() => {
 })()
 
 const crop = (() => {
-  const $ = id => document.getElementById(id)
+  const canvas = document.createElement("canvas")
   const MOST = 1800          // points on the longer side of what is kept
-  let source, corners, whole, scale, held, finish
+  let source = null, corners, whole, scale, held, room = null
 
   const WHOLE = () => [[0, 0], [1, 0], [1, 1], [0, 1]]
 
@@ -51,22 +51,20 @@ const crop = (() => {
     const found = await kravo.ask({ what: "paper", width, height, light })
     whole = !found.corners
     corners = found.corners ?? WHOLE()
-    $("clean").checked = !whole
-    $("crop_words").textContent = whole ? "No sheet of paper was found. Move the corners if there is one."
-      : found.ink < 0.004 ? "Here is your sheet, but it looks empty. Are the corners right?"
-      : "Here is your sheet. Move a corner if it is not right."
+    return { whole, ink: found.ink ?? 1 }
   }
 
   function show() {
-    const canvas = $("crop_picture"), place = $("crop_place")
-    const room = place.getBoundingClientRect()
-    scale = Math.min(room.width / source.width, room.height / source.height)
+    if (!source || !room) return
+    scale = Math.min(room[2] / source.width, room[3] / source.height)
     const w = source.width * scale, h = source.height * scale
     const sharp = devicePixelRatio
     canvas.width = w * sharp
     canvas.height = h * sharp
     canvas.style.width = w + "px"
     canvas.style.height = h + "px"
+    canvas.style.left = (room[2] - w) / 2 + "px"
+    canvas.style.top = (room[3] - h) / 2 + "px"
     const pen = canvas.getContext("2d")
     pen.scale(sharp, sharp)
     pen.drawImage(source, 0, 0, w, h)
@@ -77,7 +75,7 @@ const crop = (() => {
     points.forEach(([x, y], i) => i ? pen.lineTo(x, y) : pen.moveTo(x, y))
     pen.closePath()
     pen.fill("evenodd")
-    pen.strokeStyle = "#ee5a36"
+    pen.strokeStyle = "#ff61ea"
     pen.lineWidth = 3
     pen.beginPath()
     points.forEach(([x, y], i) => i ? pen.lineTo(x, y) : pen.moveTo(x, y))
@@ -186,12 +184,12 @@ const crop = (() => {
   }
 
   function place(event) {
-    const box = $("crop_picture").getBoundingClientRect()
+    const box = canvas.getBoundingClientRect()
     return [(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height]
   }
 
   function start() {
-    const canvas = $("crop_picture")
+    Object.assign(canvas.style, { position: "absolute", touchAction: "none" })
     canvas.onpointerdown = event => {
       const [x, y] = place(event)
       const far = corners.map(c => Math.hypot((c[0] - x) * canvas.clientWidth, (c[1] - y) * canvas.clientHeight))
@@ -208,37 +206,33 @@ const crop = (() => {
       show()
     }
     canvas.onpointerup = canvas.onpointercancel = () => { held = null }
-    $("crop_turn").onclick = turn
-    $("crop_whole").onclick = () => {
-      corners = WHOLE()
-      $("clean").checked = false
-      show()
-    }
-    $("crop_stop").onclick = () => finish(null)
-    $("crop").oncancel = event => {
-      event.preventDefault()
-      finish(null)
-    }
-    $("crop_keep").onclick = () => {
-      let picture = straight()
-      if ($("clean").checked) picture = cleaned(picture)
-      finish(createImageBitmap(picture).then(image => encode(image, "image/jpeg", 0.9)))
-    }
-    addEventListener("resize", () => { if ($("crop").open) show() })
   }
 
-  // Gives the picture that is kept, or null.
-  async function ask(blob) {
+  // Looks for the sheet in a photo, and says what it found.
+  async function begin(blob) {
     source = await picture(blob)
-    await look()
-    $("crop").showModal()
-    show()
-    const answer = await new Promise(done => { finish = done })
-    $("crop").close()
-    source = null
-    return answer
+    return look()
   }
 
   start()
-  return { ask }
+  return {
+    canvas, begin, turn,
+    place: box => {
+      room = box
+      show()
+    },
+    whole: () => {
+      corners = WHOLE()
+      show()
+    },
+    stop: () => { source = null },
+    // The sheet, flat; with white paper in an even light when `clean`.
+    keep: async clean => {
+      let picture = straight()
+      if (clean) picture = cleaned(picture)
+      const blob = await encode(await createImageBitmap(picture), "image/jpeg", 0.9)
+      source = null
+      return blob
+    },
+  }
 })()
