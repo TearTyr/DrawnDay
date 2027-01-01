@@ -10,4 +10,4 @@ icon_background = "#160d11"
 background = "#f5e9ec"
 background_dark = "#160d11"
 # Where the app looks for a newer version, and the only address it ever asks.
-newest = "https://github.com/TearTyr/DrawnDay-App/releases/latest/download/newest.json"
+newest = "https://github.com/TearTyr/DrawnDay/releases/download/newest/newest.json"

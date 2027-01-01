@@ -203,29 +203,18 @@ jobs:
         with:
           name: Drawnday
 
+      # One release that always holds the newest app. Each phone that has the app looks there when it
+      # starts, so newest.json comes last: it may only name what is there already.
       - name: Put the app where a phone can get it
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release view newest > /dev/null 2>&1 || gh release create newest --target "$GITHUB_SHA" --title "Drawnday, the newest" --notes "Always the app from main."
+          v="0.1.$GITHUB_RUN_NUMBER" notes="$(sed 's/^/- /' news.txt; printf '\nOpen Drawnday.apk on the phone. It installs over the older version and keeps your drawings.')"
+          jq -nc --arg v "$v" --arg link "https://github.com/$GH_REPO/releases/download/newest/Drawnday.apk" --argjson news "$(jq -R . news.txt | jq -sc .)" \
+            '{version: $v, link: $link, news: $news}' > newest.json
+          gh release view newest > /dev/null 2>&1 || gh release create newest --target "$GITHUB_SHA" --title "Drawnday" --notes ""
           gh release upload newest Drawnday.apk --clobber
-
-      # This repository is private, so phones cannot ask it. The public one holds only the app and
-      # the number of its version; each phone that has the app looks there when it starts.
-      - name: Tell the phones
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          GH_REPO: ${{ github.repository_owner }}/DrawnDay-App
-        run: |
-          set -euo pipefail
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::warning::There is no secret RELEASES_TOKEN, so no phone hears of this version. See the README."
-            exit 0
-          fi
-          v="0.1.$GITHUB_RUN_NUMBER" news="$(jq -R . news.txt | jq -sc .)"
-          printf '{"version": "%s", "link": "https://github.com/%s/releases/download/v%s/Drawnday.apk", "news": %s}\n' "$v" "$GH_REPO" "$v" "$news" > newest.json
-          # A second try of the same run replaces its files.
-          gh release view "v$v" > /dev/null 2>&1 || gh release create "v$v" --title "Drawnday $v" --notes "$(sed 's/^/- /' news.txt; printf '\nOpen Drawnday.apk on the phone. It installs over the older version and keeps your drawings.')"
-          gh release upload "v$v" Drawnday.apk newest.json --clobber
+          gh release edit newest --title "Drawnday $v" --notes "$notes"
+          gh release upload newest newest.json --clobber

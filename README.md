@@ -13,8 +13,8 @@ Everything stays on the phone. The app uses the network for one thing: at each s
 
 ## Try it
 
-Under **Actions**, open the newest run and load `Drawnday`. Unpack it, open `Drawnday.apk` on a phone with
-Android 8 or newer, and allow the installation.
+**[Get the newest version](https://github.com/TearTyr/DrawnDay/releases/download/newest/Drawnday.apk)**, open the file on a phone with Android 8 or
+newer, and allow the installation. It installs over an older version and keeps your drawings; do not remove the app to update it.
 
 ## How it is made
 
@@ -48,14 +48,7 @@ repository with the name `DRAWNDAY_KEY` (Settings, Secrets and variables, Action
 
 ## How phones get updates
 
-The app asks `https://github.com/TearTyr/DrawnDay-App/releases/latest/download/newest.json` (set in `kravo.toml`). When a newer version
-is there, a page shows once what is new (`news.txt`), and a line on the start page stays; **Get it** opens the browser, which loads the APK, and Android asks
-before it installs. Write into `news.txt` what changed, in words for users, before each push. Each push to `main` that passes all checks puts a new version there by itself. This needs to be set up once:
-
-1. A **public** repository with the name `DrawnDay-App`, with a README so that it is not empty. It holds no code, only the app.
-2. A key for it: GitHub, your picture, Settings, Developer settings, Personal access tokens, Fine-grained tokens,
-   Generate new token. Under Repository access choose only `DrawnDay-App`; under Permissions, give **Contents: Read and write**.
-3. In *this* repository: Settings, Secrets and variables, Actions, New repository secret. Name `RELEASES_TOKEN`, and the token as its text.
-
-The token ends after the time you chose; then make a new one and replace the text. Until all three are there, builds
-go on as before, and the phones simply hear of nothing new.
+The app asks `https://github.com/TearTyr/DrawnDay/releases/download/newest/newest.json` (set in `kravo.toml`). When a newer version
+is there, a page shows once what is new (`news.txt`), and a line on the start page stays; **Get it** opens the browser, which loads the
+APK, and Android asks before it installs. Write into `news.txt` what changed, in words for users, before each push. Each push to
+`main` that passes all checks puts a new version there by itself. Phones can only read it while this repository is public.

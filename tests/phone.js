@@ -45,7 +45,7 @@ const server = http.createServer(async (request, answer) => {
     return answer.end()
   }
   // A newer version is there only in the part about brushes, as its line takes room.
-  if (url.pathname === "/newest.json") return answer.end(JSON.stringify({ version: part === "brushes" ? "9.9.9" : "0.1.0", link: "https://github.com/TearTyr/DrawnDay-App/releases/latest", news: ["Fixed: some places could not be scrolled", "New tools in the studio"] }))
+  if (url.pathname === "/newest.json") return answer.end(JSON.stringify({ version: part === "brushes" ? "9.9.9" : "0.1.0", link: "https://github.com/TearTyr/DrawnDay/releases/download/newest/Drawnday.apk", news: ["Fixed: some places could not be scrolled", "New tools in the studio"] }))
   const name = url.pathname === "/" ? "/index.html" : url.pathname
   const file = name === "/kravo.js" ? path.join(root, "kravo/android/host/kravo.js")
     : name.startsWith("/saved/") ? path.join(home, name) : path.join(root, "pages", name)
