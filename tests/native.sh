@@ -90,7 +90,7 @@ color 20 180 90 150 3-back || fail "The page did not come back"
 
 adb shell input tap 800 600
 color 20 180 90 300 4-drawing || fail "The drawing does not open"
-adb shell input tap 400 1963
+adb shell input tap 400 1857
 for i in $(seq 10); do sleep 2; words; if grep -q EditText screen/words.xml; then break; fi; named Wait || true; done
 grep -q EditText screen/words.xml || fail "No window for the words"
 adb shell input text lighthouse
@@ -104,10 +104,10 @@ adb shell cat $home/diary.json | grep -q lighthouse || fail "The words are not i
 adb shell input keyevent BACK
 color 20 180 90 150 7-home || fail "Android's way back does not lead home"
 
-adb shell input tap 720 1515
-for i in $(seq 15); do sleep 2; words; if named probe.png; then break; fi; named "Show roots|Downloads|Download|Wait" || true; done
+adb shell input tap 300 2046
+for i in $(seq 15); do sleep 2; words; if named "probe.png|Photo taken on[^\"]*"; then break; fi; named "Show roots|Downloads|Download|Wait" || true; done
 color 30 90 220 100 8-photo || fail "The chosen picture did not come"
-adb shell input tap 800 2200
+adb shell input tap 800 2145
 color 30 90 220 100 9-kept || fail "The picture was not kept"
 [ "$(adb shell ls $home/saved | grep -c jpg)" = 2 ] || fail "There are not two drawings"
 

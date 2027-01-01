@@ -19,6 +19,8 @@ const NOW = {
     trouble: "", trouble_until: 0,
     typing: "",
     photo: {words: "", clean: true, way: "photo"},
+    # Thin letters and lines, as in the intro; only without a page so far (native/main.kv).
+    airy: false,
     dark: true, today: "", time: 0, tomorrow: 0, may_notify: true,
     opened: "", intro_until: 0, turn: none, arriving: false, hero: "", wishes: [], actions: {}, slide_begins: false, newer: none, version: "", d: none, d_of: "", c: {}
 }
@@ -73,15 +75,45 @@ to remember(new): change({what: "phone", set: new}) end
 
 to body(words): return ui.text(words).color(NOW.c.ink) end
 to quiet(words, size = 14): return ui.text(words).size(size).color(NOW.c.quiet) end
-to title(words, size = 20): return ui.text(words).font("title").size(size).color(NOW.c.ink) end
+to title(words, size = 20):
+    if NOW.airy: return capitals(words, size * 0.72) end
+    return ui.text(words).font("title").size(size).color(NOW.c.ink)
+end
+
+# --- the airy look: one thin pen, thin lines, and brackets around what matters ---
+
+to capitals(words, size = 14, color = none): return ui.text(words.upper()).font("signal").size(size).color(color otherwise NOW.c.ink) end
+to hairline(color = none): return ui.div().bg(color otherwise NOW.c.ink) end
+
+# One half of a pair of brackets, as high as what it stands beside.
+to bracket(left, color, wide = 8):
+    line = 1.5
+    b = ui.div().width(wide)
+    if left: b.absolute(0, 0, none, 0) else: b.absolute(none, 0, 0, 0) end
+    return b.children([
+        hairline(color).absolute(0, 0, 0).height(line), hairline(color).absolute(0, none, 0, 0).height(line),
+        ui.pick(left, hairline(color).absolute(0, 0, none, 0), hairline(color).absolute(none, 0, 0, 0)).width(line)
+    ])
+end
+to bracketed(n, color = none, wide = 8): return n.children([bracket(true, color otherwise NOW.c.ink, wide), bracket(false, color otherwise NOW.c.ink, wide)]) end
+
+# How much of something is done: a thin line, bright so far.
+to measure(part, key):
+    return ui.div().height(3).justify("middle").children([
+        hairline(NOW.c.line).height(1),
+        hairline(NOW.c.now).absolute(0, 0).width(part * inner_width()).height(3).key("measure {key}").glide()
+    ])
+end
 
 # Words that can be pressed.
 to plain(words, action, color = none):
+    if NOW.airy: return ui.div().at_least(48).justify("middle").children([capitals(words, 13, color)]).on_press(action) end
     return ui.div().at_least(48).justify("middle").children([ui.text(words).color(color otherwise NOW.c.ink)]).on_press(action)
 end
 
 # The one filled button of a page: a cut piece.
 to solid(words, action):
+    if NOW.airy: return bracketed(ui.div().at_least(50).pads(8, 26).justify("middle").on_press(action).children([capitals(words, 14).centered()])) end
     return ui.div().at_least(50).pads(8, 30).justify("middle").cut().bg(NOW.c.ink).on_press(action).children([
         ui.text(words).font("strong").color(NOW.c.ground).centered()
     ])
@@ -138,7 +170,6 @@ to icon(name, size = 22, color = none, thick = 1.6):
         "flip" -> lines = [[3, 12, 21, 12], [7, 9, 17, 3, 17, 9, 7, 9], [7, 15, 17, 21, 17, 15, 7, 15]]
         "close" -> lines = [[6, 6, 18, 18], [18, 6, 6, 18]]
         "gap" -> lines = [ui.curve([9, 4.5, 2, 6, 2, 18, 9, 19.5]), ui.curve([15, 4.5, 22, 6, 22, 18, 15, 19.5]), [9, 2.5, 9, 6.5], [15, 2.5, 15, 6.5]]
-        "more" -> lines = [[5, 12, 19, 12], [12, 5, 12, 19]]
     end
     return ui.strokes(lines, 24, 24).width(size).height(size).color(color otherwise NOW.c.ink).set("thick", thick)
 end
@@ -163,6 +194,13 @@ end
 
 to switch(words, on, action, size = 20):
     c = NOW.c
+    if NOW.airy:
+        color = ui.pick(on, c.ink, c.quiet)
+        mark = ui.div().key("knob {words}").glide().absolute(ui.pick(on, 30, 6), 6).width(16).height(12).bg(color)
+        return ui.div().row().at_least(52).gap(16).items("middle").label(words).chosen(on).on_press(action).children([
+            title(words, size).grow(), bracketed(ui.div().width(52).height(24).children([mark]), color, 6)
+        ])
+    end
     knob = ui.div().key("knob {words}").glide().absolute(ui.pick(on, 24, 6), 4).width(28).height(20).cut().bg(c.ground)
     return ui.div().row().at_least(52).gap(16).items("middle").label(words).chosen(on).on_press(action).children([
         title(words, size).grow(),
@@ -175,6 +213,12 @@ to choices(name, list, now_, action):
     return ui.div().row().gap(24).children(list.map(when(pair):
         on = pair[0] is now_
         mark = none
+        if NOW.airy:
+            if on: mark = hairline(NOW.c.ink).key("mark {name}").glide().absolute(0, none, 0, 6).height(1.5) end
+            return ui.div().at_least(48).justify("middle").chosen(on).on_press(when(): action(pair[0]) end).children([
+                capitals(pair[1], 13.5, ui.pick(on, NOW.c.ink, NOW.c.quiet)), mark
+            ])
+        end
         if on: mark = ui.div().key("mark {name}").glide().absolute(0, none, 0, 2).height(5).cut().bg(NOW.c.ink) end
         return ui.div().at_least(48).justify("middle").chosen(on).on_press(when(): action(pair[0]) end).children([
             ui.text(pair[1]).color(ui.pick(on, NOW.c.ink, NOW.c.quiet)), mark
@@ -185,6 +229,14 @@ end
 # Seven leaning pieces: [words, spoken, is it on, what it does]
 to pieces(list):
     c = NOW.c
+    if NOW.airy:
+        return ui.div().row().gap(8).children(list.map(when(p):
+            return ui.div().grow().height(48).justify("middle").label(p[1]).chosen(p[2]).on_press(p[3]).children([
+                capitals(p[0], 16, ui.pick(p[2], c.ink, c.quiet)).centered(),
+                hairline(ui.pick(p[2], c.ink, c.line)).absolute(0, none, 0, 3).height(ui.pick(p[2], 2, 1))
+            ])
+        end))
+    end
     return ui.div().row().gap(-14).children(list.map(when(p):
         return ui.div().grow().height(48).cut().justify("middle").bg(ui.pick(p[2], c.ink, c.raised)).label(p[1]).chosen(p[2]).on_press(p[3]).children([
             ui.text(p[0]).font(ui.pick(p[2], "strong", "plain")).color(ui.pick(p[2], c.ground, c.quiet)).centered()
@@ -197,6 +249,9 @@ to steps(list, many_):
     c = NOW.c
     i = 0
     out = []
+    if NOW.airy:
+        return pieces(list.map(when(p): return [p[0], p[1], num(p[0]) is at most many_, p[3]] end))
+    end
     for each p in list:
         i += 1
         on = i is at most many_
@@ -213,21 +268,33 @@ end
 to fitting(words, size, room): return math.min(size, room / ui.width_of(words, "title", 1) / ui.SCREEN.text) end
 
 # On a wide screen a page is not wider than this, and stands in the middle.
-to page_wide(): return math.min(720, ui.SCREEN.wide) end
+to page_wide(): return math.min(720, ui.SCREEN.wide - rail()) end
+# On a lying phone, where height is dear, the places to go to stand on the left.
+to rail():
+    if NOW.airy and ui.SCREEN.wide is at least 640 and ui.SCREEN.high < 560: return 92 end
+    return 0
+end
 to middle(n): return ui.div().grow().row().justify("middle").children([n.width(page_wide())]) end
 
 to section(kids): return ui.div().pads(0, SIDE).children(kids) end
 
 # Very large words, the loudest thing of a page.
-to loud(words, size, color = none): return ui.text(words).font("loud").size(size / ui.SCREEN.text).color(color otherwise NOW.c.ink) end
+to loud(words, size, color = none):
+    if NOW.airy: return ui.text(words.upper()).font("hair").size(size * 0.8 / ui.SCREEN.text).color(color otherwise NOW.c.ink) end
+    return ui.text(words).font("loud").size(size / ui.SCREEN.text).color(color otherwise NOW.c.ink)
+end
 # As large as the room allows, whatever the phone's size for letters is.
-to loud_size(words, size, room): return math.min(size, room / ui.width_of(words, "loud", 1)) end
+to loud_size(words, size, room):
+    if NOW.airy: return math.min(size, room / ui.width_of(words, "hair", 1) / 0.8) end
+    return math.min(size, room / ui.width_of(words, "loud", 1))
+end
 
 # A word that runs into a leaning slab: what the app is known by. o: key, size, x, y (where the
 # word stands), slab [x, y, wide, high], part (how much of it is done, filled with red from
 # below), paper (the slab is paper, and the word turns dark in it), font.
 to split(word, o):
     c = NOW.c
+    if NOW.airy: return [ui.text(word.upper()).font("hair").size(o.size / ui.SCREEN.text).color(c.ink).absolute(o.x, o.y).width(900)] end
     lean = ui.SCREEN.lean
     slab = o.slab
     part = o.get("part", 0)
@@ -253,6 +320,13 @@ end
 # The head of a page: its word and the slab. `part` is how much of it is done.
 to banner(word, spoken, o, more = none):
     wide = page_wide()
+    if NOW.airy:
+        size_ = math.min(92, (wide - SIDE * 2 - 104) / ui.width_of(word, "hair", 1))
+        return ui.div().height(104).label(spoken).children([
+            ui.div().absolute(SIDE - size_ * 0.09, 46 - size_ * 0.6).width(900).key("word {word}").enter("rise").children([ui.text(word).font("hair").size(size_ / ui.SCREEN.text).color(NOW.c.ink)]),
+            ui.div().absolute(SIDE, none, SIDE, 0).children([measure(o.get("part", 0), o.key)]), more
+        ])
+    end
     # The arrows need their place beside it.
     room = math.min(wide * 0.68, wide - 134)
     size = ui.pick(o.get("font", "loud") is "name", math.min(96, room / ui.width_of(word, "name", 1)), loud_size(word, 176, room))
@@ -326,7 +400,113 @@ end
 
 # --- home ---
 
+# The airy home page: the day, its drawing, and three ways on. Each says in a small line what it does.
+to airy_home():
+    c = NOW.c
+    d = NOW.d
+    w = ui.SCREEN.wide - rail()
+    lying = w is at least 640 and w > ui.SCREEN.high
+    room = ui.pick(lying, w * 0.5, w)
+    draft = d.phone.draft
+    last_one = ""
+    if d.names is not empty: last_one = d.names[-1] end
+    names = d.title.split(", ")
+    word = names[0].upper()
+    size = (room - SIDE * 2) / ui.width_of(word, "hair", 1) * 1.02
+    size = math.min(size, 96)
+    unit = d.goal.kind.slice(0, -1)
+    part = math.min(1, d.done / d.goal.many)
+
+    # The sheet of the day, with a leaning edge and one thin line before it.
+    tall = ui.pick(lying, math.max(150, ui.SCREEN.high - 218), math.min(400, math.max(220, ui.SCREEN.high * 0.4)))
+    over = tall * ui.SCREEN.lean
+    sheet = ui.div().bg(c.raised).label("An empty sheet: draw on it").on_press(draw_now).key("hero empty")
+    if draft is not empty:
+        sheet = ui.picture(draft).color(c.sheet).label("Your drawing that is not finished").on_press(draw_now).key("hero {draft}")
+    else if last_one is not empty:
+        sheet = drawing(last_one).key("hero {last_one}")
+    end
+    sheet.cut(true, false).absolute(SIDE + 14, 0, ui.pick(lying, 0, 0)).height(tall)
+    if sheet.s.key is not NOW.hero: sheet.enter("slide") end
+    NOW.hero = sheet.s.key
+    edge = ui.strokes([[over, 0, 0, tall]], over, tall).absolute(SIDE, 0).width(over).height(tall).color(c.now).set("thick", 1.5)
+    begun = none
+    if draft is empty and last_one is empty:
+        begun = ui.strokes([ui.curve([30, 62, 48, 30, 64, 34, 62, 52, 60, 70, 74, 74, 92, 48])], 100, 100).absolute(room * 0.5 - tall * 0.3, tall * 0.1).width(tall * 0.8).height(tall * 0.8).set("thick", [1.5, 4]).set("colors", [c.now, c.now]).set("part", 1).set("span", [0, 1]).key("begun")
+    end
+    streak = none
+    if d.row > 1: streak = capitals("{d.row} days in a row", 11.5, c.quiet) end
+    head = ui.div().pads(0, SIDE).gap(ui.pick(lying, 4, 10)).label(d.title).children([
+        ui.div().row().justify("between").children([capitals(names[1], 11.5, c.quiet), streak]),
+        ui.div().height(size * 0.98).children([ui.div().absolute(0 - size * 0.09, 0 - size * 0.06).width(900).key("word {word}").enter("rise").children([ui.text(word).font("hair").size(size / ui.SCREEN.text).color(c.ink)])])
+    ])
+    shown = ui.div().height(tall).children([edge, sheet, begun])
+    so_far = "{d.done} of {many(d.goal.many, unit)} today"
+    line = ui.div().height(3).justify("middle").children([hairline(c.line).height(1), hairline(c.now).absolute(0, 0).width(part * (room - SIDE * 2)).height(3).key("goal").glide()])
+    goal = ui.div().pads(0, SIDE).gap(10).label(so_far).children([line, capitals(so_far, 11.5, ui.pick(part < 1, c.quiet, c.ink))])
+
+    what = "Start drawing"
+    more = "On an empty sheet"
+    if last_one is not empty:
+        what = "Draw again"
+        more = "On a new sheet"
+    end
+    if draft is not empty:
+        what = "Go on drawing"
+        more = "Your sheet is not finished yet"
+    end
+    begin = bracketed(ui.div().at_least(78).pads(12, 22).row().items("middle").gap(16).label(what).on_press(draw_now).children([
+        ui.div().grow().gap(7).children([capitals(what, math.min(25, (ui.pick(lying, w * 0.5, w) - 150) / ui.width_of(what.upper(), "signal", 1))), quiet(more)]), icon("pen", 24, c.ink, 1.4)
+    ]), c.ink, 12)
+
+    # A line that leads somewhere: what it is called, and what it does.
+    way = when(words, small, action):
+        return ui.div().row().at_least(58).gap(12).items("middle").line_above(c.line).label(words).on_press(action).children([
+            ui.div().grow().gap(4).children([capitals(words, 14), quiet(small, 13.5)]), icon("next", 16, c.quiet, 1.4)
+        ])
+    end
+    list = [begin]
+    if d.phone.timer is not 0:
+        spent = math.floor((NOW.time - d.phone.timer) / 1000)
+        seconds = "{spent % 60}"
+        if length of seconds is 1: seconds = "0" + seconds end
+        list.add(ui.div().row().items("middle").justify("between").children([loud("{math.floor(spent / 60)}:{seconds}", 52), plain("Stop the clock", stop_clock)]))
+    end
+    ways = ui.div()
+    # Choosing the best is asked for one at a time.
+    if d.open is not empty:
+        r = d.open[0]
+        others = ""
+        if length of d.open > 1: others = ", and {length of d.open - 1} more" end
+        ways.children([way("Choose the best", "{r.title}{others}", when(): open_round(r) end)])
+    end
+    fresh = "Sizes for a new sheet"
+    if NOW.sure is "fresh": fresh = "This drops the sheet that is not finished. Touch again" end
+    ways.children([
+        way("Photo", "Take a picture of a drawing on paper", when(): wish("camera") end),
+        way("File", "Bring in a picture from this phone", when(): wish("file") end),
+        way("New sheet", fresh, when():
+            if draft is empty or NOW.sure is "fresh":
+                open_sheets()
+            else:
+                NOW.sure = "fresh"
+            end
+        end)
+    ])
+    if d.phone.timer is 0: ways.children([way("Clock", "Count the minutes you draw on paper", when(): remember({timer: NOW.time}) end)]) end
+    list.add(ways)
+    below = ui.div().pads(0, SIDE).gap(14).children(list)
+    if NOW.first: ui.spaced(list, "rise", look.STEP) end
+    if lying:
+        return ui.div().row().items("start").children([
+            ui.div().width(room).padding(18, 0, 0, 0).gap(14).children([head, shown, goal]), below.grow().padding(22, SIDE, SIDE, SIDE)
+        ])
+    end
+    return ui.div().gap(18).padding(22, 0, SIDE, 0).children([head, shown, goal, below])
+end
+
 to home_page():
+    if NOW.airy: return airy_home() end
     c = NOW.c
     d = NOW.d
     w = ui.SCREEN.wide
@@ -549,10 +729,14 @@ to is_today(m, day): return m.number is NOW.d.month.number and day.title is NOW.
 to day_cell(m, day, w, lean, high):
     c = NOW.c
     today = is_today(m, day)
+    airy = NOW.airy
     has = length of day.names
     number = ui.text(day.number).size(17).font("title").color(ui.pick(today, c.on_now, c.quiet)).width(w).centered()
+    if airy: number = capitals("{day.number}", 15, ui.pick(today or length of day.names > 0, c.ink, c.quiet)).width(w).centered() end
     cell = ui.div().width(w).height(high)
-    if today: cell.children([ui.div().absolute(1, -4).width(w - 2).height(30).cut().bg(c.now)]) end
+    if today and airy:
+        cell.children([bracketed(ui.div().absolute(w / 2 - 17, -3).width(34).height(25), c.now, 6)])
+    else if today: cell.children([ui.div().absolute(1, -4).width(w - 2).height(30).cut().bg(c.now)]) end
     cell.children([number])
     piece = none
     if has > 0:
@@ -588,6 +772,7 @@ to week_page():
     for each item in all: first.add(item) end
     all = first
     marks = ui.div().row().gap(-5).children(w.days.map(when(day): return ui.div().width(20).height(20).cut().bg(ui.pick(day.names is empty, c.line, c.ink)) end))
+    if NOW.airy: marks = ui.div().row().gap(5).children(w.days.map(when(day): return hairline(ui.pick(day.names is empty, c.line, c.ink)).width(11).height(ui.pick(day.names is empty, 1, 3)) end)) end
     goal = NOW.d.goal.days
     words = "Drawn on {many(drawn, "day")}"
     if goal > 0: words = "{drawn} of {many(goal, "day")}" end
@@ -822,7 +1007,7 @@ to one_page():
     stars = ui.div().row().items("end").padding(0, 0, 0, -6).children([1, 2, 3, 4, 5].map(when(n):
         on = n is at most d.stars
         return ui.div().width(44).height(54).justify("end").label(many(n, "star")).chosen(on).children([
-            ui.div().width(40).height(12 + n * 8).cut().bg(ui.pick(on, c.ink, c.line))
+            ui.pick(NOW.airy, hairline(ui.pick(on, c.ink, c.line)).width(36).height(ui.pick(on, 3, 1.5)).key("star {n}"), ui.div().width(40).height(12 + n * 8).cut().bg(ui.pick(on, c.ink, c.line)))
         ]).on_press(when(): change({what: "rate", name: name, stars: ui.pick(n is d.stars, 0, n)}) end)
     end))
     shown = body(d.words)
@@ -859,22 +1044,32 @@ to one_page():
     ).children([
         ui.div().absolute(w * 0.6, size * 0.34).width(w * 0.4).children([title(date[0], 20), quiet(date[1].split(" ").slice(1).join(" "), 15)])
     ])
-    return ui.div().cover().bg(c.ground).key("one").enter("fade").leave("fade").children([
-        ui.picture(name).contain().grow().key("large {name}").enter("grow").label(ui.pick(d.words is empty, "Drawing", d.words)),
-        ui.div().height(14), band,
-        ui.div().pad(SIDE).gap(10).children([stars, won, words,
-        again, copies, ui.div().row().gap(20).items("middle").children([
-            plain(delete, when():
-                if NOW.sure is "delete":
-                    shut()
-                    change({what: "remove", name: name})
-                else:
-                    NOW.sure = "delete"
-                end
-            end).grow(),
-            solid("Done", shut).grow()
-        ])])
+    buttons = ui.div().row().gap(20).items("middle").children([
+        plain(delete, when():
+            if NOW.sure is "delete":
+                shut()
+                change({what: "remove", name: name})
+            else:
+                NOW.sure = "delete"
+            end
+        end).grow(),
+        solid("Done", shut).grow()
     ])
+    details = ui.div().pad(SIDE).gap(10).children([stars, won, words, again, copies, buttons])
+    picture = ui.picture(name).contain().grow().key("large {name}").enter("grow").label(ui.pick(d.words is empty, "Drawing", d.words))
+    if NOW.airy:
+        # What the five lines are for.
+        opinions = ["How much do you like it?", "Not much", "A little", "I like it", "Very much", "One of my best"]
+        stars = ui.div().children([quiet(opinions[d.stars], 13.5), stars.height(40)])
+        details = ui.div().pad(SIDE).gap(6).children([stars, won, words, again, copies, buttons])
+        head = ui.div().padding(ui.pick(rail() > 0, 20, 12), SIDE, 0, SIDE).row().items("end").justify("between").label(d.title).children([
+            capitals(date[0], 22), capitals(date[1], 11.5, c.quiet)
+        ])
+        page = ui.div().cover().bg(c.ground).key("one").enter("fade").leave("fade")
+        if rail() > 0: return page.row().children([picture, ui.div().width(w * 0.46).scroll("y").key("about").children([head, details])]) end
+        return page.children([picture, head, details])
+    end
+    return ui.div().cover().bg(c.ground).key("one").enter("fade").leave("fade").children([picture, ui.div().height(14), band, details])
 end
 
 const ASK = {
@@ -950,7 +1145,7 @@ to welcome_page():
         split("{g.many}", {key: "amount", size: size, x: 0, y: (tall - size) / 2, slab: [ui.width_of("{g.many}", "loud", size) * 0.55 - tall * ui.SCREEN.lean * 0.45, 0, w * 0.26 + tall * ui.SCREEN.lean * 0.5, tall], part: 1})
     ).children([ui.div().absolute(none, (tall - 48) / 2, 0).row().children([
         icon_button("less", "Less", when(): g.many = math.max(step, g.many - step) end, g.many is at most step),
-        icon_button("more", "More", when(): g.many = math.min(600, g.many + step) end)
+        icon_button("plus", "More", when(): g.many = math.min(600, g.many + step) end)
     ])])
     at = []
     if g.remind: at = [time_field(NOW.d.reminder)] end
@@ -1731,7 +1926,7 @@ to screen():
         if diary_: tabs = ui.div().pads(8, SIDE).bg(c.ground).children([choices("diary", [["month", "Month"], ["week", "Week"], ["best", "Best"]], NOW.view, go)]) end
         make = {home: home_page, month: month_page, week: week_page, best: best_page, settings: settings_page}[NOW.view]
         laid = make()
-        if NOW.view is not "home" and ui.SCREEN.wide > page_wide(): laid = ui.div().items("middle").children([laid.width(page_wide())]) end
+        if NOW.view is not "home" and ui.SCREEN.wide - rail() > page_wide(): laid = ui.div().items("middle").children([laid.width(page_wide())]) end
         page = ui.div().grow().bg(c.ground).key("page {NOW.view}").children([
             ui.div().grow().scroll("y").key("scroll {NOW.view}").children([laid])
         ])
@@ -1744,18 +1939,34 @@ to screen():
             color = ui.pick(on, c.ink, c.quiet)
             # The mark over the place where one is; it glides to the next one.
             here = none
+            if NOW.airy:
+                if on: here = hairline().key("here").glide().absolute(22, 0, 22).height(1.5) end
+                return ui.div().grow().height(50 + math.round(18 * ui.SCREEN.text)).gap(7).items("middle").justify("middle").chosen(on).label(words).on_press(action).children([
+                    icon(name, 20, color, ui.pick(on, 1.7, 1.1)), capitals(words, 10.5 / math.max(1, ui.SCREEN.text * 0.85), color), here
+                ])
+            end
             if on: here = ui.div().key("here").glide().absolute(4, 0, 4).height(4).cut().bg(c.ink) end
             return ui.div().grow().height(50 + math.round(18 * ui.SCREEN.text)).gap(4).items("middle").justify("middle").chosen(on).on_press(action).children([
                 icon(name, 22, color, ui.pick(on, 2.2, 1.6)), ui.text(words).size(12.5).color(color), here
             ])
         end
-        nav = ui.div().row().pads(0, 12).bg(c.ground).line_above(c.line).children([
-            tab("home", "Home", "home", when(): go("home") end), tab("studio", "Studio", "pen", draw_now),
+        nav = ui.div().bg(c.ground)
+        if rail() is 0: nav.row().pads(0, 12).line_above(c.line) end
+        nav.children([
+            tab("home", "Home", "home", when(): go("home") end), tab("studio", ui.pick(NOW.airy, "Draw", "Studio"), "pen", draw_now),
             tab("month", "Diary", "diary", when(): go("month") end), tab("settings", "Settings", "settings", when(): go("settings") end)
         ])
+        if rail() > 0:
+            layers.add(ui.div().cover().bg(c.ground).row().children([
+                nav.width(rail()).pads(12, 0),
+                hairline(c.line).width(1),
+                ui.div().grow().children([tabs, page])
+            ]))
+            NOW.first = false
+        end
         news = none
         if NOW.view is "home" and newer_line() is not none: news = ui.div().pads(0, SIDE).line_above(c.line).children([newer_line()]) end
-        layers.add(ui.div().cover().bg(c.ground).children([tabs, page, news, nav]))
+        if rail() is 0: layers.add(ui.div().cover().bg(c.ground).children([tabs, page, news, nav])) end
         NOW.first = false
     end
     if NOW.trouble is not empty:
@@ -1919,11 +2130,14 @@ to say_trouble(words):
 end
 
 to answer(q):
-    ui.SCREEN.wide = q.wide
-    ui.SCREEN.high = q.high
+    # Without a page the sheet also lies under Android's bars: [left, top, right, bottom] of it.
+    edges = q.get("edges", [0, 0, 0, 0])
+    ui.SCREEN.wide = q.wide - edges[0] - edges[2]
+    ui.SCREEN.high = q.high - edges[1] - edges[3]
     ui.SCREEN.text = q.text
     for each name in ["today", "time", "tomorrow", "may_notify"]: NOW[name] = q[name] end
     NOW.c = look.colors(q.dark)
+    NOW.airy = q.get("airy", false)
     NOW.wishes = []
     # The diary is read again when something may have changed: at the start, and on a new day.
     if NOW.d is none or NOW.d_of is not q.today or q.do is "start": change({what: "state"}) end
@@ -1935,7 +2149,13 @@ to answer(q):
     if NOW.view is not "intro": remind() end
     newer_comes()
 
-    out = ui.frame(screen())
+    page = screen()
+    if q.has("edges"):
+        page = ui.div().children([ui.div().cover().bg(NOW.c.ground), page.absolute(edges[0], edges[1]).width(ui.SCREEN.wide).height(ui.SCREEN.high)])
+    end
+    ui.SCREEN.wide = q.wide
+    ui.SCREEN.high = q.high
+    out = ui.frame(page)
     NOW.actions = out.actions
     out.remove("actions")
     out.wishes = NOW.wishes

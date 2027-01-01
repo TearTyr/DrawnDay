@@ -66,6 +66,14 @@ jobs:
       - name: The diary works without a page
         run: bash tests/native.sh
 
+      - name: What it costs beside the released app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download newest --repo "$GITHUB_REPOSITORY" --pattern Drawnday.apk --output released.apk
+          bash tests/cost.sh released.apk | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Keep the app and the pictures
         if: always()
         uses: actions/upload-artifact@v7

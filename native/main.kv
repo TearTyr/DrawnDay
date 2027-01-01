@@ -19,7 +19,7 @@ to fresh(): return {phone: none, dark: true, begun: false, goes_back: false, pho
 # What the screens want to know with every event.
 to told(now, event, time):
     p = surface.calendar(now.phone.said, time)
-    q = {wide: ui.SCREEN.wide, high: ui.SCREEN.high, text: math.min(1.6, math.max(0.8, p.text)), dark: now.dark, today: p.today, tomorrow: p.tomorrow, time: p.time, may_notify: p.may_notify}
+    q = {airy: true, wide: ui.SCREEN.wide, high: ui.SCREEN.high, edges: ui.SCREEN.edges, text: math.min(1.6, math.max(0.8, p.text)), dark: now.dark, today: p.today, tomorrow: p.tomorrow, time: p.time, may_notify: p.may_notify}
     for each name in event: q[name] = event[name] end
     return q
 end
