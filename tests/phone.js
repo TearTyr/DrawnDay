@@ -1,5 +1,5 @@
 // A stand-in for the phone: the pages in a browser, with the real program behind them.
-//   node tests/phone.js ./diary-program PICTURES    [looks]   (needs Node and Playwright)
+//   node tests/phone.js ./diary-program PICTURES    [looks or layers]   (needs Node and Playwright)
 // It walks through the app as a person would, and leaves pictures of each page.
 "use strict"
 const { chromium } = require("playwright")
@@ -27,7 +27,7 @@ const ask = (id, text) => new Promise(done => {
   child.stdin.write(`${id} ${pieces.length}\n${pieces.join("\n")}\n`)
 })
 
-const KINDS = { ".html": "text/html", ".js": "text/javascript", ".woff2": "font/woff2", ".jpg": "image/jpeg", ".png": "image/png" }
+const KINDS = { ".html": "text/html", ".js": "text/javascript", ".woff2": "font/woff2", ".jpg": "image/jpeg", ".png": "image/png", ".ora": "application/octet-stream" }
 const server = http.createServer(async (request, answer) => {
   const url = new URL(request.url, "http://x")
   const body = []
@@ -157,7 +157,7 @@ async function walk() {
   const press = async (name, which = 0) => {
     await still()
     for (let i = 0; i < 12 && await button(name).count() <= which; i++) {
-      const inks = /^(Color #|Mix)/.test(name) && await button(/^(On top|Under it)$/).boundingBox()
+      const inks = /^(Color #|Mix)/.test(name) && await button(/^Color #/).first().boundingBox()
       await page.mouse.move(200, inks ? inks.y + 20 : 250)
       // First to the start of the row, and then along it.
       await page.mouse.wheel(inks ? (i ? 150 : -900) : 0, inks ? 0 : 250)
@@ -171,7 +171,12 @@ async function walk() {
   }
   const write = async (name, value) => {
     await press(name)
-    await page.fill("#field", value)
+    // One letter after the other, as a person does it.
+    if (/^\d+:/.test(value)) await page.fill("#field", value)      // the phone's clock
+    else {
+      await page.fill("#field", "")
+      await page.keyboard.type(value, { delay: 15 })
+    }
     await page.evaluate(() => document.getElementById("field").blur())
     await page.waitForTimeout(80)
     await still()
@@ -241,7 +246,7 @@ async function walk() {
   const draw = async (kind, points, color) => {
     await press(kind)
     if (color) {
-      if (!await shows("On top")) await press("Colors")
+      if (!await shows(/^Color #/)) await press("Colors")
       await press("Color " + color)
     }
     await page.mouse.move(...points[0])
@@ -299,6 +304,8 @@ async function walk() {
   await press("Continue drawing")
   await page.waitForTimeout(300)
   check("the draft is there again", Math.abs(await dark() - full) < full / 50)
+  check("and is seen", await page.evaluate(() => studio.desk.firstChild.getBoundingClientRect().width > 300))
+
   await press("Keep")
   await until("two drawings", s => s.names.length === 2)
   await shot("7-home")
@@ -391,6 +398,79 @@ async function walk() {
   await page.waitForTimeout(300)
   check("back leads home", await shows(/^Draw another one/))
 
+  }
+  if (part === "layers") {
+  await press("Start drawing")
+  await page.waitForTimeout(500)
+  const dot = (x, y) => page.evaluate(([x, y]) => [...studio.desk.firstChild.getContext("2d").getImageData(x, y, 1, 1).data.slice(0, 3)].join(" "), [x, y])
+  const at = [350, 1700]
+  // Lines through this point of the sheet, wherever that is on the screen now.
+  const through = async (kind, color, ...ways) => {
+    await press(kind)
+    if (!await shows(/^Color #/)) await press("Colors")
+    await press("Color " + color)
+    await press("Colors")
+    for (const [x, y] of ways) {
+      const [mx, my] = await page.evaluate(([x, y]) => { const b = studio.desk.firstChild.getBoundingClientRect(); return [b.x + x / 1500 * b.width, b.y + y / 2000 * b.height] }, at)
+      await page.mouse.move(mx - x, my - y)
+      await page.mouse.down()
+      await page.mouse.move(mx + x, my + y, { steps: 8 })
+      await page.mouse.up()
+    }
+    await page.waitForTimeout(600)
+  }
+  await press("Layers")
+  await press("Add")
+  check("a layer more", await shows(/^Layer 2: Normal$/))
+  await through("Pen", "#f0c23c", [30, 0])
+  const yellow = await dot(...at)
+  await press("Layers")
+  await press("Hide Layer 2")
+  check("a hidden layer is not seen: " + yellow, await dot(...at) === "255 253 248" && yellow !== "255 253 248")
+  await press("Show Layer 2")
+  await press("Add")
+  await press("Cut by below")
+  await through("Pen", "#3b78b5", [0, 30], [20, 20], [20, 0])
+  const over_paper = await dot(350, 1780)
+  check("what is over a layer is cut by it: " + over_paper, over_paper === "255 253 248" && await dot(...at) !== yellow)
+  await press("Layers")
+  await shot("5-layers")
+  await press(/^Blend: Normal/)
+  await shot("5-blends")
+  await press("Multiply")
+  check("the blend is kept", await shows(/^Layer 3: Multiply, cut$/))
+  const three = await dot(...at)
+  await press("Merge the layer")
+  check("two become one, and look the same: " + three, await shows(/^Layer 2: Normal$/) && await dot(...at) === three)
+  await press("Undo")
+  check("and are two again", await shows(/^Layer 3: Multiply, cut$/))
+  await page.goBack()
+  await until("a draft with layers", s => s.phone.draft !== "")
+  await page.waitForTimeout(300)
+  const files = fs.readdirSync(path.join(home, "saved")).filter(f => f.startsWith("draft"))
+  check("one draft is kept, with its layers: " + files, files.length === 2 && files.some(f => f.endsWith(".ora")))
+  fs.copyFileSync(path.join(home, "saved", files.find(f => f.endsWith(".ora"))), path.join(shots, "draft.ora"))
+  await press("Continue drawing")
+  await page.waitForTimeout(500)
+  await press("Layers")
+  check("the layers are there again", await shows(/^Layer 3: Multiply, cut$/) && await shows(/^Layer 1: Normal$/) && await dot(...at) === three)
+  await press("Keep")
+  await until("the drawing", s => s.names.length === 1)
+  check("the draft is gone, and the drawing has its layers", fs.readdirSync(path.join(home, "saved")).map(f => f.split(".")[1]).sort().join(" ") === "jpg ora")
+  await press(/^Drawing of/)
+  await press("Draw on a copy of it")
+  await page.waitForTimeout(500)
+  await press("Layers")
+  check("a finished drawing opens with its layers", await shows(/^Layer 3: Multiply, cut$/) && await dot(...at) === three)
+  await press("Close")
+  // A sheet of another size.
+  await press("New sheet")
+  await shot("5-sheets")
+  await press("Full HD, 1920 by 1080")
+  await page.waitForTimeout(500)
+  check("a sheet of another size", await page.evaluate(() => { const c = studio.desk.firstChild; return c.width === 1920 && c.height === 1080 }))
+  await shot("5-lying")
+  await press("Close")
   }
   if (part === "looks") {
   await take({})

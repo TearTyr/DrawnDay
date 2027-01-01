@@ -58,7 +58,10 @@ function show(frame) {
     clearTimeout(thing.goes)
     if (!hole) {
       // It stays below until the page over it has gone.
-      if (thing.parentNode) thing.goes = setTimeout(() => thing.parentNode?.remove(), 400)
+      if (thing.parentNode) thing.goes = setTimeout(() => {
+        thing.parentNode?.remove()
+        thing.remove()
+      }, 400)
       continue
     }
     if (!thing.parentNode) painter.below.append(document.createElement("div"))
@@ -96,8 +99,10 @@ addEventListener("popstate", () => {
 
 // --- what the program can wish for ---
 
-async function keep(blob) {
+async function keep(blob, layers) {
   const d = new Date(), name = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${Date.now()}.jpg`
+  // First the layers: when the picture is there, the drawing is whole.
+  if (layers) await kravo.save(name.replace("jpg", "ora"), layers)
   await kravo.save(name, blob)
   await tell({ do: "kept", name })
 }
@@ -128,9 +133,10 @@ const WISHES = {
   photo_whole: () => crop.whole(),
   photo_stop: () => crop.stop(),
   photo_keep: async clean => keep(await crop.keep(clean)),
-  studio: draft => studio.open(draft, painter.rest()),
+  studio: sheet => studio.open(sheet, painter.rest()),
+  layer: change => studio.change(change),
   studio_stop: async () => tell({ do: "studio", closed: true, draft: await studio.stop() }),
-  studio_keep: async () => keep(await studio.keep()),
+  studio_keep: async () => keep(...await studio.keep()),
   undo: () => studio.undo(),
   redo: () => studio.redo(),
   fit: () => studio.fit(),
@@ -152,7 +158,7 @@ const WISHES = {
     }
   },
 }
-studio.listen(more => tell({ do: "studio", ...more }))
+studio.listen(more => tell(more.trouble ? { do: "trouble", words: more.trouble } : { do: "studio", ...more }))
 painter.listen(tell)
 
 // --- the start ---

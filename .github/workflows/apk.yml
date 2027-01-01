@@ -49,10 +49,12 @@ jobs:
           # Only for this check; the app itself needs nothing from outside.
           npm install --no-save --silent playwright@1.66.1
           npx playwright install --with-deps chromium > /dev/null
-          node tests/phone.js ./diary pictures looks > looks.txt 2>&1 & looks=$!
-          node tests/phone.js ./diary pictures || { cat looks.txt; exit 1; }
-          wait $looks || { cat looks.txt; exit 1; }
-          cat looks.txt
+          for part in looks layers; do node tests/phone.js ./diary pictures $part > $part.txt 2>&1 || echo "exit 1" >> $part.txt & done
+          good=yes
+          node tests/phone.js ./diary pictures || good=
+          wait
+          cat looks.txt layers.txt
+          [ -n "$good" ] && ! grep -q "^exit 1" looks.txt layers.txt
 
       - name: Build the app
         env:

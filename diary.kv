@@ -23,8 +23,8 @@ to empty_diary():
         stars: {},
         minutes: {},
         # What the app remembers of itself: since when the clock runs, the sheet that is not
-        # finished, which reminders are set, and when the name was shown.
-        phone: {timer: 0, draft: "", reminded: "", welcomed: false, intro: ""}
+        # finished, which reminders are set, when the name was shown, and the size of a new sheet.
+        phone: {timer: 0, draft: "", reminded: "", welcomed: false, intro: "", sheet: [1500, 2000]}
     }
 end
 
@@ -39,7 +39,11 @@ to load():
     all = empty_diary()
     forget_known()
     for each name in all:
-        if found.has(name): all[name] = found[name] end
+        if name is "phone":
+            for each part in found.get("phone", {}): all.phone[part] = found.phone[part] end
+        else if found.has(name):
+            all[name] = found[name]
+        end
     end
     if not all.goal.has("days"): all.goal["days"] = 0 end
     return all
@@ -306,13 +310,21 @@ to add(all, q, today):
     forget_known()
 end
 
+# A picture, and beside it the file with its layers.
+to layers_of(name): return "{name.split(".")[0]}.ora" end
+to drop_files(name):
+    for each file in [name, layers_of(name)]:
+        if fs.exists("saved/{file}"): fs.remove("saved/{file}") end
+    end
+end
+
 to remove(all, name):
     all.drawings = all.drawings.filter(when(d): return d.name is not name end)
     all.stars.remove(name)
     for each key in all.chosen.keys():
         if all.chosen[key] is name: all.chosen.remove(key) end
     end
-    if fs.exists("saved/{name}"): fs.remove("saved/{name}") end
+    drop_files(name)
     forget_known()
 end
 
@@ -338,6 +350,9 @@ end
 to set_phone(all, new):
     for each name in new:
         if not all.phone.has(name): raise "the app remembers no '{name}'" end
+        # The old draft goes when a new one is there, or when it is not wanted any more.
+        old = all.phone[name]
+        if name is "draft" and old is not empty and old is not new.draft: drop_files(old) end
         all.phone[name] = new[name]
     end
 end

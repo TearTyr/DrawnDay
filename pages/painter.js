@@ -469,7 +469,8 @@ const painter = (() => {
           }
         }
       }
-      if (g.aside) p.x -= away * (g.box[0] + g.box[2]) * p.s
+      // To the side that is nearer.
+      if (g.aside) p.x += away * (g.box[0] + g.box[2] / 2 > innerWidth / 2 ? innerWidth - g.box[0] : -g.box[0] - g.box[2]) * p.s
       if (g.mask) {
         const at = p.x + p.y * lean + slip
         p.edge[0] = Math.max(p.edge[0], g.mask[0] * p.s + at)

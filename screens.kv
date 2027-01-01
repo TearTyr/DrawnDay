@@ -20,11 +20,25 @@ const NOW = {
     opened: "", intro_until: 0, turn: none, arriving: false, hero: "", wishes: [], actions: {}, d: none, d_of: "", c: {}
 }
 const PEN = {
-    open: false, kind: "Pen", color: "#2b2622", top: true, colors: false, mixing: false, hue: 0, gray: 40, light: 50, undo: false, redo: false, room: 0,
+    open: false, kind: "Pen", color: "#2b2622", colors: false, mixing: false, hue: 0, gray: 40, light: 50, undo: false, redo: false, room: 0,
+    # The layers from below to above, as the sheet tells them, the one in the hand, and the size.
+    stack: false, blends: false, layers: [], at: 0, most: 1, sheet: [1500, 2000],
     size: {Pencil: 12, Pen: 14, Marker: 45, Brush: 60, Eraser: 50},
     strength: {Pencil: 70, Pen: 100, Marker: 45, Brush: 60, Eraser: 100}
 }
 const INKS = ["#2b2622", "#7a7168", "#ffffff", "#b8391f", "#e8833a", "#f0c23c", "#6c8f3c", "#2f7d6d", "#3b78b5", "#3a3f86", "#8a4b8f", "#d98aa0", "#7c4a2b", "#e9c9a5"]
+# What a new sheet can be. Any other size can be written.
+const SHEETS = [
+    ["Sketch", 1500, 2000], ["Square", 2048, 2048], ["Post", 1080, 1350], ["Phone", 1080, 1920], ["Full HD", 1920, 1080],
+    ["HD", 1280, 720], ["4K", 3840, 2160], ["A4, 300 dpi", 2480, 3508], ["A4, 150 dpi", 1240, 1754], ["Webtoon", 1600, 4000]
+]
+const SIDES = {least: 64, most: 4096}
+# How a layer lies on what is below it: the name for the sheet, and ours.
+const BLENDS = {
+    "source-over": "Normal", multiply: "Multiply", screen: "Screen", overlay: "Overlay", lighter: "Add", darken: "Darken", lighten: "Lighten",
+    "color-dodge": "Color dodge", "color-burn": "Color burn", "hard-light": "Hard light", "soft-light": "Soft light",
+    difference: "Difference", exclusion: "Exclusion", hue: "Hue", saturation: "Saturation", color: "Color", luminosity: "Brightness"
+}
 const VIEWS = ["home", "month", "week", "best", "settings"]
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
@@ -239,12 +253,26 @@ to shut():
     NOW.sure = ""
     NOW.typing = ""
 end
-to draw_now():
+to draw_now(): draw_on(NOW.d.phone.draft) end
+# Goes on with a drawing, or begins a new one.
+to draw_on(from):
     shut()
     PEN.open = true
     PEN.undo = false
     PEN.redo = false
-    wish("studio", NOW.d.phone.draft)
+    PEN.colors = false
+    PEN.stack = false
+    PEN.layers = []
+    wish("studio", {from: from, sheet: NOW.d.phone.sheet})
+end
+to new_sheet(size):
+    remember({draft: "", sheet: size})
+    draw_now()
+end
+to open_sheets():
+    size = NOW.d.phone.sheet
+    NOW.sure = ""
+    NOW.over = {kind: "sheets", size: [size[0], size[1]]}
 end
 
 # --- home ---
@@ -313,20 +341,15 @@ to home_page():
     ])
     begin = ui.div().padding(0, 30, 0, 0).children([begin])
 
-    fresh = none
-    if draft is not empty:
-        words = "New sheet"
-        if NOW.sure is "fresh": words = "Drop the old one?" end
-        fresh = plain(words, when():
-            if NOW.sure is "fresh":
-                NOW.sure = ""
-                remember({draft: ""})
-                draw_now()
-            else:
-                NOW.sure = "fresh"
-            end
-        end)
-    end
+    words = "New sheet"
+    if NOW.sure is "fresh": words = "Drop the old one?" end
+    fresh = plain(words, when():
+        if draft is empty or NOW.sure is "fresh":
+            open_sheets()
+        else:
+            NOW.sure = "fresh"
+        end
+    end)
     clock = none
     running = none
     if d.phone.timer is 0:
@@ -700,6 +723,19 @@ to one_page():
     end)
     delete = "Delete"
     if NOW.sure is "delete": delete = "Delete it for ever?" end
+    again = none
+    if fs.exists("saved/{diary.layers_of(name)}"):
+        asks = "Draw on a copy of it"
+        if NOW.sure is "again": asks = "Drop the sheet that is not finished?" end
+        again = plain(asks, when():
+            if NOW.d.phone.draft is empty or NOW.sure is "again":
+                remember({draft: ""})
+                draw_on(name)
+            else:
+                NOW.sure = "again"
+            end
+        end)
+    end
     date = d.title.split(", ")
     number = date[1].split(" ")[0]
     if length of number is 1: number = "0" + number end
@@ -715,7 +751,7 @@ to one_page():
         ui.picture(name).contain().grow().key("large {name}").enter("grow").label(ui.pick(d.words is empty, "Drawing", d.words)),
         ui.div().height(14), band,
         ui.div().pad(SIDE).gap(10).children([stars, won, words,
-        ui.div().row().gap(20).items("middle").children([
+        again, ui.div().row().gap(20).items("middle").children([
             plain(delete, when():
                 if NOW.sure is "delete":
                     shut()
@@ -816,7 +852,101 @@ to welcome_page():
     ])
 end
 
+# --- a new sheet ---
+
+to sheets_page():
+    c = NOW.c
+    size = NOW.over.size
+    good = length of size.filter(when(n): return n is at least SIDES.least and n is at most SIDES.most end) is 2
+    rows = SHEETS.map(when(one):
+        most = math.max(one[1], one[2])
+        on = one[1] is NOW.d.phone.sheet[0] and one[2] is NOW.d.phone.sheet[1]
+        return ui.div().row().at_least(58).gap(16).items("middle").line_below(c.line).label("{one[0]}, {one[1]} by {one[2]}").chosen(on).on_press(when(): new_sheet([one[1], one[2]]) end).children([
+            ui.div().width(44).height(44).items("middle").justify("middle").children([ui.div().width(40 * one[1] / most).height(40 * one[2] / most).bg(ui.pick(on, c.now, c.raised)).border(1, c.quiet)]),
+            title(one[0], 18).grow(), quiet("{one[1]} × {one[2]}", 15)
+        ])
+    end)
+    side = when(words, i): return ui.div().grow().at_least(52).justify("middle").line_below(c.ink).label("{words}: {size[i]}").children([quiet(words, 12), body("{size[i]}")]).on_input("number", size[i], when(value):
+        n = 0
+        try: n = num(value) catch e: n = 0 end
+        if n is not an int: n = 0 end
+        NOW.over.size[i] = n
+    end) end
+    own = ui.div().row().gap(20).items("end").children([side("Wide", 0), side("High", 1), plain("Turn", when(): NOW.over.size = [size[1], size[0]] end)])
+    more = "From {SIDES.least} to {SIDES.most} points on a side."
+    return over_page("sheets", [
+        ui.div().height(20), ui.div().pads(0, SIDE).children([loud("New sheet", loud_size("New sheet", 64, page_wide() - 2 * SIDE))]),
+        ui.div().grow().scroll("y").key("sheets list").padding(8, SIDE, 8, SIDE).children(rows).children([
+            ui.div().height(18), title("Your own size", 18), own, ui.div().height(6), quiet(more, 13)
+        ]),
+        ui.div().row().gap(20).items("middle").pads(12, SIDE).children([plain("Cancel", shut).grow(), solid("Begin", when(): new_sheet(NOW.over.size) end).off(not good).dim(ui.pick(good, 1, 0.35)).grow()])
+    ])
+end
+
 # --- the studio ---
+
+# The layers, the highest first, and what can be done with the one in the hand.
+to layers_panel(high):
+    c = NOW.c
+    wide = math.min(268, ui.SCREEN.wide - 60)
+    act = when(what, more = {}):
+        more.do = what
+        wish("layer", more)
+    end
+    i = 0
+    while PEN.layers[i].id is not PEN.at: i += 1 end
+    held = PEN.layers[i]
+    rows = PEN.layers.map(when(l):
+        on = l.id is PEN.at
+        color = ui.pick(on, c.ground, c.ink)
+        about = BLENDS.get(l.blend, l.blend)
+        if l.strength < 100: about += ", {l.strength}%" end
+        if l.clip: about += ", cut" end
+        if l.lock: about += ", locked" end
+        return ui.div().row().height(50).items("stretch").line_below(c.line).bg(ui.pick(on, c.ink, c.ground)).children([
+            ui.div().width(50).items("middle").justify("middle").label(ui.pick(l.on, "Hide {l.name}", "Show {l.name}")).on_press(when(): act("set", {id: l.id, on: not l.on}) end).children([
+                ui.div().width(18).height(18).round(9).border(2, color).bg(ui.pick(l.on, color, ui.pick(on, c.ink, c.ground)))
+            ]),
+            ui.div().grow().justify("middle").padding(0, 8, 0, ui.pick(l.clip, 16, 0)).label("{l.name}: {about}").chosen(on).on_press(when(): act("pick", {id: l.id}) end).children([
+                ui.text(l.name).color(color).size(15), ui.text(about).color(ui.pick(on, c.ground, c.quiet)).size(12)
+            ])
+        ])
+    end)
+    rows.reverse()
+    small = when(words, what, good): return ui.div().grow().height(44).items("middle").justify("middle").label("{words} the layer").off(not good).on_press(when(): act(what) end).children([ui.text(words).size(14).color(ui.pick(good, c.ink, c.wine))]) end
+    toggle_ = when(words, name): return ui.div().grow().height(40).cut().justify("middle").bg(ui.pick(held[name], c.ink, c.raised)).label(words).chosen(held[name]).on_press(when():
+        new = {}
+        new[name] = not held[name]
+        act("set", new)
+    end).children([ui.text(words).size(13).color(ui.pick(held[name], c.ground, c.ink)).centered()]) end
+    parts = [ui.div().row().items("middle").height(46).padding(0, 0, 0, 14).children([title("Layers", 17).grow(), plain("Add", when(): act("add") end).pads(0, 16)])]
+    if PEN.blends:
+        rows = BLENDS.keys().map(when(name):
+            on = name is held.blend
+            return ui.div().height(44).pads(0, 14).justify("middle").bg(ui.pick(on, c.ink, c.ground)).label(BLENDS[name]).chosen(on).on_press(when():
+                PEN.blends = false
+                act("set", {blend: name})
+            end).children([ui.text(BLENDS[name]).size(15).color(ui.pick(on, c.ground, c.ink))])
+        end)
+    end
+    # What is below the list: three rows of 44 and the slider.
+    room = math.max(100, high - 46 - 190)
+    parts.add(ui.div().height(math.min(room, length of rows * ui.pick(PEN.blends, 44, 50))).scroll("y").key(ui.pick(PEN.blends, "blends", "layers")).children(rows))
+    part = held.strength / 100
+    parts.add(ui.div().padding(4, 14, 8, 14).children([
+        ui.div().row().items("middle").children([
+            ui.div().width(96).height(46).justify("middle").label("Blend: {BLENDS.get(held.blend, held.blend)}").on_press(when(): PEN.blends = not PEN.blends end).children([quiet("Blend", 11), ui.text(BLENDS.get(held.blend, held.blend)).size(14).color(c.ink)]),
+            ui.div().grow().height(46).label("Layer strength").on_slide(part, when(v): act("set", {strength: math.round(v * 100)}) end).children([
+                ui.div().absolute(0, 22, 0).height(2).bg(c.line), ui.div().absolute(0, 22).width((wide - 124) * part).height(2).bg(c.ink),
+                ui.div().absolute(part * (wide - 144), 11).width(20).height(24).cut().bg(c.ink)
+            ])
+        ]),
+        ui.div().row().gap(-8).children([toggle_("Cut by below", "clip"), toggle_("Lock shape", "lock")]),
+        ui.div().row().children([small("Up", "up", i < length of PEN.layers - 1), small("Down", "down", i > 0), small("Copy", "copy", true)]),
+        ui.div().row().children([small("Merge", "merge", i > 0), small("Delete", "remove", length of PEN.layers > 1)])
+    ]))
+    return ui.div().absolute(none, 48 * math.max(1, ui.SCREEN.text), 0).width(wide).bg(c.ground).aside().key("stack").children(parts)
+end
 
 to studio_page():
     c = NOW.c
@@ -844,8 +974,22 @@ to studio_page():
     end))
     size = PEN.size[PEN.kind]
     strength = PEN.strength[PEN.kind]
-    color = ui.div().width(64).height(56).items("middle").justify("middle").label("Colors").chosen(PEN.colors).on_press(when(): PEN.colors = not PEN.colors end).children([
+    color = ui.div().width(64).height(56).items("middle").justify("middle").label("Colors").chosen(PEN.colors).on_press(when():
+        PEN.colors = not PEN.colors
+        PEN.stack = false
+    end).children([
         ui.div().width(54).height(36).cut().bg(c.ink).pad(2).children([ui.div().grow().cut().bg(PEN.color)])
+    ])
+    # Two sheets, one behind the other, with how many there are.
+    edge = ui.pick(PEN.stack, c.now, c.ink)
+    stack = ui.div().width(50).height(56).label("Layers").chosen(PEN.stack).on_press(when():
+        PEN.stack = not PEN.stack
+        PEN.blends = false
+        PEN.colors = false
+    end).children([
+        ui.div().absolute(20, 11).width(24).height(28).border(2, edge), ui.div().absolute(13, 17).width(24).height(28).border(2, edge).bg(c.ground).justify("middle").children([
+            ui.text("{length of PEN.layers}").font("strong").size(12.5 / ui.SCREEN.text).color(edge).centered()
+        ])
     ])
     parts = []
     if PEN.colors:
@@ -861,12 +1005,9 @@ to studio_page():
             PEN.mixing = not PEN.mixing
             if PEN.mixing: mix() end
         end))
-        parts.add(ui.div().row().gap(14).items("middle").children([
-            ui.div().row().grow().scroll("x").key("inks").children(inks),
-            plain(ui.pick(PEN.top, "On top", "Under it"), when(): PEN.top = not PEN.top end)
-        ]))
+        parts.add(ui.div().row().scroll("x").key("inks").children(inks))
     end
-    parts.add(ui.div().row().items("middle").justify("middle").children([ui.div().row().items("middle").width(math.min(w - 24, 560)).children([color, kinds])]))
+    parts.add(ui.div().row().items("middle").justify("middle").children([ui.div().row().items("middle").width(math.min(w - 24, 560)).children([color, kinds, stack])]))
     # Size and strength stand under the thumb at the edge of the sheet, and cover nothing else.
     desk = ui.SCREEN.high - 48 * math.max(1, ui.SCREEN.text) - 68
     if PEN.colors: desk -= 50 end
@@ -876,8 +1017,10 @@ to studio_page():
         upright("Size", math.min(1, math.sqrt(math.max(0, size - 1)) * 0.07), tall, when(v): PEN.size[PEN.kind] = math.pow(v * 100 / 7, 2) + 1 end),
         upright("Strength", (strength - 5) / 95, tall, when(v): PEN.strength[PEN.kind] = math.round(5 + v * 95) end)
     ])
+    panel = none
+    if PEN.stack and PEN.layers is not empty: panel = layers_panel(desk) end
     return ui.div().cover().key("studio").enter("cut").leave("cut_back").children([
-        upper, ui.hole("desk").grow(), ui.div().bg(c.ground).pads(6, 12).children(parts), rail
+        upper, ui.hole("desk").grow(), ui.div().bg(c.ground).pads(6, 12).children(parts), rail, panel
     ])
 end
 
@@ -969,7 +1112,7 @@ to screen():
     if PEN.open:
         layers.add(studio_page())
     else if NOW.over is not none:
-        layers.add({one: one_page, round: round_page, photo: photo_page, welcome: welcome_page}[NOW.over.kind]())
+        layers.add({one: one_page, round: round_page, photo: photo_page, welcome: welcome_page, sheets: sheets_page}[NOW.over.kind]())
     else if NOW.view is "intro":
         layers.add(intro_page())
     else:
@@ -1116,6 +1259,7 @@ to studio_says(q):
     if q.has("undo"):
         PEN.undo = q.undo
         PEN.redo = q.redo
+        for each name in ["layers", "at", "most", "sheet"]: PEN[name] = q[name] end
     end
     if q.has("draft") and q.draft is not none: remember({draft: q.draft}) end
     if q.get("closed", false): PEN.open = false end
@@ -1149,7 +1293,7 @@ to answer(q):
     out.desk = NOW.c.desk
     out.ground = NOW.c.ground
     out.dark = q.dark
-    if PEN.open: out.pen = {kind: PEN.kind, color: PEN.color, layer: ui.pick(PEN.top, 1, 0), size: PEN.size[PEN.kind], strength: PEN.strength[PEN.kind]} end
+    if PEN.open: out.pen = {kind: PEN.kind, color: PEN.color, size: PEN.size[PEN.kind], strength: PEN.strength[PEN.kind]} end
     if q.do is "start": out.motions = look.MOTIONS end
     # When to ask again by itself, if ever.
     wait = 0
@@ -1186,11 +1330,38 @@ test "from the name to the first drawing":
     assert "0 of 2 drawings today" in spoken(f)
     assert f.wishes.map(when(w): return w[0] end) is ["remind", "remind"]
     f = press("Start drawing")
-    assert f.wishes is [["studio", ""]]
+    assert f.wishes is [["studio", {from: "", sheet: [1500, 2000]}]]
     assert f.pen.kind is "Pen"
     fs.mkdir("saved")
     fs.write("saved/2027-01-04-1.jpg", "x")
     f = told("kept", {name: "2027-01-04-1.jpg"})
     assert "1 of 2 drawings today" in spoken(f)
     assert length of f.groups < 64
+end
+
+test "sheets of any size, and their layers":
+    told("start", {opened: ""})
+    f = told("tick", {time: 1009000})
+    if "Start" in spoken(f): press("Start") end
+    press("Drop the old one?")
+    f = press("New sheet")
+    assert "Full HD, 1920 by 1080" in spoken(f)
+    # What is too large is not begun.
+    told("input", {id: "Wide", value: "9000"})
+    press("Begin")
+    assert PEN.open is false
+    told("input", {id: "Wide", value: "800"})
+    f = press("Begin")
+    assert f.wishes is [["studio", {from: "", sheet: [800, 2000]}]]
+    layer = when(n, name): return {id: n, name: name, on: true, strength: 100, blend: "source-over", clip: false, lock: false} end
+    told("studio", {undo: true, redo: false, at: 2, most: 9, sheet: [800, 2000], layers: [layer(1, "Layer 1"), layer(2, "Layer 2")]})
+    f = press("Layers")
+    assert "Layer 2: Normal" in spoken(f)
+    assert press("Lock shape").wishes is [["layer", {lock: true, do: "set"}]]
+    assert press("Up the layer").wishes is []
+    assert press("Down the layer").wishes is [["layer", {do: "down"}]]
+    press("Blend: Normal")
+    assert press("Multiply").wishes is [["layer", {blend: "multiply", do: "set"}]]
+    assert press("Hide Layer 1").wishes is [["layer", {id: 1, on: false, do: "set"}]]
+    PEN.open = false
 end
