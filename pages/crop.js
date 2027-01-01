@@ -75,7 +75,7 @@ const crop = (() => {
     points.forEach(([x, y], i) => i ? pen.lineTo(x, y) : pen.moveTo(x, y))
     pen.closePath()
     pen.fill("evenodd")
-    pen.strokeStyle = "#ff61ea"
+    pen.strokeStyle = "#f0586c"
     pen.lineWidth = 3
     pen.beginPath()
     points.forEach(([x, y], i) => i ? pen.lineTo(x, y) : pen.moveTo(x, y))

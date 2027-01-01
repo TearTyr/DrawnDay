@@ -4,20 +4,21 @@ use math
 
 # --- colors: [on a dark phone, on a light one] ---
 
+# Oxblood: a red so dark that it is nearly black, and one rose that burns in it.
 const COLORS = {
-    ground: ["#050509", "#e2deea"],
-    raised: ["#15141d", "#cfc9dc"],
-    line: ["#2a2835", "#bbb4cb"],
-    ink: ["#f5f3f8", "#121018"],
-    quiet: ["#a29fb2", "#4d495a"],
-    # The three colors of the day's line. Pink also marks where a drawing begins.
-    pink: ["#ff61ea", "#c2139a"],
-    violet: ["#8f5bff", "#6a3df0"],
-    cyan: ["#5debfc", "#0b87ab"],
-    on_pink: ["#1a0616", "#ffffff"],
+    ground: ["#160d11", "#f5e9ec"],
+    raised: ["#27161e", "#e9d5db"],
+    line: ["#4a2c38", "#cfafba"],
+    ink: ["#f5e9ec", "#160d11"],
+    quiet: ["#b89aa4", "#6a4150"],
+    # Marks what is now: today, the goal as it fills, where a drawing begins and is kept. Nothing else.
+    now: ["#f0586c", "#c22f4b"],
+    on_now: ["#160d11", "#ffffff"],
+    # Between the others: the second blade of a turning page, and what cannot be pressed now.
+    wine: ["#7a4356", "#a8808c"],
     # An empty sheet, and the desk around it. The desk has no color, so that it does not
     # change how the colors of a drawing look.
-    sheet: ["#f4f1ea", "#fffdf8"],
+    sheet: ["#f6efe8", "#fffdf8"],
     desk: ["#2c2c2e", "#c9c9cb"]
 }
 
@@ -34,18 +35,27 @@ const CURVES = {
     leave: [0.5, 0, 0.9, 0.4]    # out of the way
 }
 
+# Blades run before a page that comes: [color, how many thousandths of a second ahead].
+const BLADES = [[COLORS.now[0], 70], ["#7a4356", 110]]
+
 # How something comes: from where, in how many thousandths of a second, along which curve.
 # `x` and `y` are points; `wide` is a part of its own width; `cut` is a leaning edge that
 # opens from the right (1) or from the left (-1); `under` keeps what was there before below it.
 const MOTIONS = {
-    cut: {cut: 1, ms: 340, curve: CURVES.snap},
-    cut_back: {cut: -1, ms: 340, curve: CURVES.snap},
+    cut: {cut: 1, ms: 420, curve: CURVES.snap, blades: BLADES},
+    cut_back: {cut: -1, ms: 420, curve: CURVES.snap, blades: BLADES},
+    # A month or a week, inside of its page; and what only changes its place.
+    turn: {cut: 1, ms: 320, curve: CURVES.snap},
+    turn_back: {cut: -1, ms: 320, curve: CURVES.snap},
+    glide: {ms: 300, curve: CURVES.snap},
     fade: {opacity: 0, under: true, ms: 220, curve: CURVES.settle},
     rise: {opacity: 0, y: 18, ms: 520, curve: CURVES.settle},
     slide: {wide: 0.7, ms: 520, curve: CURVES.settle},
     drift: {x: 120, ms: 900, curve: CURVES.settle},
     grow: {grow: true, ms: 380, curve: CURVES.snap},
     letter: {y: 110, ms: 520, curve: CURVES.settle},
+    # Inside of a mask: the opening moves, what is in it stands still.
+    open: {x: 260, ms: 620, curve: CURVES.snap},
     draw: {ms: 900, curve: CURVES.settle}
 }
 const STEP = 45          # between one thing and the next one
@@ -87,7 +97,7 @@ test "words can be read on what lies below them":
             assert contrast(COLORS.ink[i], COLORS[below][i]) > 7
             assert contrast(COLORS.quiet[i], COLORS[below][i]) > 4.5
         end
-        assert contrast(COLORS.on_pink[i], COLORS.pink[i]) > 4.5
-        assert contrast(COLORS.pink[i], COLORS.ground[i]) > 3
+        assert contrast(COLORS.on_now[i], COLORS.now[i]) > 4.5
+        assert contrast(COLORS.now[i], COLORS.ground[i]) > 3
     end
 end

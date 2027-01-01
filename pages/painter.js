@@ -12,6 +12,7 @@
 const painter = (() => {
   const FLOATS = 26, MOST_GROUPS = 64, ATLAS = 2048
   const FONTS = {
+    loud: ["Space Grotesk", "fonts/space-grotesk.woff2", 700],
     title: ["Space Grotesk", "fonts/space-grotesk.woff2", 500], plain: ["Plus Jakarta Sans", "fonts/plus-jakarta-sans.woff2", 500],
     strong: ["Plus Jakarta Sans", "fonts/plus-jakarta-sans.woff2", 700], name: ["Syne", "fonts/syne-name.woff2", 800],
   }
@@ -107,7 +108,8 @@ const painter = (() => {
       vec2 a = (v_screen - v_clip.xy) * u_sharp + .5, b = (v_clip.zw - v_screen) * u_sharp + .5;
       there *= clamp(a.x, 0., 1.) * clamp(a.y, 0., 1.) * clamp(b.x, 0., 1.) * clamp(b.y, 0., 1.);
       // The leaning edge behind which a page comes in.
-      if (v_edge.z != 0.) there *= clamp((v_screen.x + v_screen.y * v_edge.y - v_edge.x) * v_edge.z * u_sharp + .5, 0., 1.);
+      float q = v_screen.x + v_screen.y * v_edge.z, k = u_sharp / sqrt(1. + v_edge.z * v_edge.z);
+      there *= clamp((q - v_edge.x) * k + .5, 0., 1.) * clamp((v_edge.y - q) * k + .5, 0., 1.);
       float alpha = c.a * there * v_kind.y;
       color = vec4(c.rgb * alpha, alpha);
     }`
@@ -315,9 +317,11 @@ const painter = (() => {
           const i = Math.min(mix.length - 2, Math.floor(t * (mix.length - 1))), f = t * (mix.length - 1) - i
           return mix[i].map((v, k) => v + (mix[i + 1][k] - v) * f)
         }
+        // A pen that is pressed: thin, thick, thin.
+        const thick = t => Array.isArray(item.width) ? item.width[0] + (item.width[1] - item.width[0]) * Math.sin(Math.PI * Math.min(1, t ** 0.7)) : item.width
         for (let i = 0; i < there; i++) {
           const f = Math.min(1, there - i), a = [p[i * 2], p[i * 2 + 1]]
-          add([...a, a[0] + (p[i * 2 + 2] - a[0]) * f, a[1] + (p[i * 2 + 3] - a[1]) * f], [0, 0, 0, item.width], color(i / n), color((i + f) / n), NO, 3, item.g, dim)
+          add([...a, a[0] + (p[i * 2 + 2] - a[0]) * f, a[1] + (p[i * 2 + 3] - a[1]) * f], [0, 0, 0, thick((i + f / 2) / n)], color(i / n), color((i + f) / n), NO, 3, item.g, dim)
         }
       }
       item.last = out.length / FLOATS
@@ -355,13 +359,14 @@ const painter = (() => {
 
   function take(next) {
     motions = next.motions ?? motions
+    if (next.groups.length > MOST_GROUPS) console.error(`${next.groups.length} groups are more than the painter can move`)
     const before = frame, keys = new Map(before?.groups.map(g => [g.key, g]))
     const now = performance.now()
     old = null
     used++
     for (const g of next.groups) {
       const was = keys.get(g.key)
-      if (g.glide && was && (was.box[0] !== g.box[0] || was.box[1] !== g.box[1])) start(g.key, "cut", 0, { by: [was.box[0] - g.box[0], was.box[1] - g.box[1]] })
+      if (g.glide && was && (was.box[0] !== g.box[0] || was.box[1] !== g.box[1])) start(g.key, "glide", 0, { by: [was.box[0] - g.box[0], was.box[1] - g.box[1]] })
       if (!g.enter || was) continue
       const [motion, wait] = g.enter
       // A page comes in over the one before it.
@@ -419,8 +424,9 @@ const painter = (() => {
   function stand(f, now, leaving = -1) {
     const places = []
     for (const [i, g] of f.groups.entries()) {
-      const up = places[g.up] ?? { x: 0, y: 0, s: 1, o: 1, clip: [-1e5, -1e5, 1e5, 1e5], edge: [0, 0, 0, 0] }
-      const p = { ...up }
+      const up = places[g.up] ?? { x: 0, y: 0, s: 1, o: 1, clip: [-1e5, -1e5, 1e5, 1e5], edge: [-1e5, 1e5, lean, 0] }
+      const p = { ...up, edge: [...up.edge] }
+      let slip = 0
       const m = moves.find(m => m.key === (i === leaving ? "leaves " + g.key : g.key))
       if (m && f === frame || i === leaving) {
         const w = m ? motions[m.motion] : {}, t = m ? how_far(m, now) : 1, left = i === leaving ? t : 1 - t
@@ -428,7 +434,9 @@ const painter = (() => {
           p.x += m.by[0] * left * p.s
           p.y += m.by[1] * left * p.s
         } else {
-          p.x += ((w.x ?? 0) + (w.wide ?? 0) * (g.box?.[2] ?? 0)) * left * p.s
+          const by = ((w.x ?? 0) + (w.wide ?? 0) * (g.box?.[2] ?? 0)) * left * p.s
+          if (g.mask) slip = by
+          else p.x += by
           p.y += (w.y ?? 0) * left * p.s
           if (w.opacity !== undefined) p.o *= 1 - (1 - w.opacity) * left
           if (w.grow && m.box && left > 0) {
@@ -440,11 +448,19 @@ const painter = (() => {
           }
           if (w.cut && left > 0) {
             const wide = innerWidth + innerHeight * lean
-            p.edge = w.cut > 0 ? [wide * (i === leaving ? left : Math.min(1, left)), lean, 1, 0] : [wide * (i === leaving ? 1 - left : 1 - left), lean, -1, 0]
-            // What leaves to the right keeps what is right of the edge, and the other way round.
-            if (i === leaving) p.edge = [wide * left, lean, 1, 0]
+            // What leaves keeps what is right of the edge, until that has gone.
+            if (w.cut > 0 || i === leaving) p.edge[0] = Math.max(p.edge[0], wide * left)
+            else p.edge[1] = Math.min(p.edge[1], wide * (1 - left))
           }
         }
+      }
+      if (g.aside) p.x -= away * (g.box[0] + g.box[2]) * p.s
+      if (g.mask) {
+        const at = p.x + p.y * lean + slip
+        p.edge[0] = Math.max(p.edge[0], g.mask[0] * p.s + at)
+        p.edge[1] = Math.min(p.edge[1], g.mask[1] * p.s + at)
+        // Nor above or below it.
+        p.clip = [up.clip[0], Math.max(up.clip[1], g.box[1] * p.s + p.y), up.clip[2], Math.min(up.clip[3], (g.box[1] + g.box[3]) * p.s + p.y)]
       }
       if (g.scroll) {
         const b = g.box, a = [b[0] * p.s + p.x, b[1] * p.s + p.y, (b[0] + b[2]) * p.s + p.x, (b[1] + b[3]) * p.s + p.y]
@@ -454,6 +470,28 @@ const painter = (() => {
       places.push(p)
     }
     return places
+  }
+
+  // While a finger is on what the app itself draws (`below`), what stands over it goes aside,
+  // so that nothing is ever in the way of a line. It comes back a moment after the finger has gone.
+  let away = 0, on_below = 0, back_at = 0, stepped = 0
+  function step_aside(now) {
+    const to = on_below > 0 || now < back_at ? 1 : 0
+    const by = Math.min(50, now - stepped) / 160
+    stepped = now
+    if (!frame.groups.some(g => g.aside)) {
+      away = 0
+      return false
+    }
+    away = still.matches ? to : to > away ? Math.min(to, away + by) : Math.max(to, away - by)
+    return away !== to || on_below === 0 && to === 1
+  }
+  const on_sheet = event => {
+    on_below += event.type === "pointerdown" ? 1 : -1
+    if (on_below < 0) on_below = 0
+    if (on_below === 0) back_at = performance.now() + 450
+    stepped = performance.now()
+    wake()
   }
 
   // --- drawing ---
@@ -487,6 +525,26 @@ const painter = (() => {
     }
   }
 
+  // A page does not come alone: leaning blades in the loud colors run before it, and are gone.
+  function blades(now) {
+    const m = moves.find(m => motions[m.motion]?.blades && (m.key === old?.key || frame.groups.some(g => g.key === m.key)))
+    if (!m) return
+    const w = motions[m.motion], wide = innerWidth + innerHeight * lean, h = innerHeight, by = h * lean
+    const edge = ahead => {
+      const t = curve(w.curve, Math.min(1, Math.max(0, (now - m.from + ahead) / (m.until - m.from))))
+      return w.cut > 0 ? wide * (1 - t) : wide * t
+    }
+    const out = []
+    let from = edge(0)
+    w.blades.forEach(([color, ahead]) => {
+      const to = edge(ahead), a = Math.min(from, to), b = Math.max(from, to)
+      if (b - a > 0.5) out.push(a - by, 0, b - a + by, h, by, by, 0, 0, ...rgba(color), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0)
+      from = to
+    })
+    const place = [{ x: 0, y: 0, s: 1, o: 1, clip: [-1e5, -1e5, 1e5, 1e5], edge: [-1e5, 1e5, lean, 0] }]
+    if (out.length) put({ groups: [0] }, { data: new Float32Array(out), runs: [{ first: 0, count: out.length / FLOATS, texture: null }] }, place)
+  }
+
   function paint(now) {
     asked = false
     if (!frame || gl.isContextLost()) return
@@ -513,13 +571,15 @@ const painter = (() => {
       const a = old.frame.items[old.first]?.first ?? 0, b = old.frame.items[old.last - 1]?.last ?? 0
       put(old.frame, old.ready, stand(old.frame, now, old.group), a, b)
     }
+    blades(now)
+    const stepping = step_aside(now)
     const before = moves.length
     moves = moves.filter(m => now < m.until)
     if (old && !moves.some(m => m.key === old.key || motions[m.motion].cut || motions[m.motion].under)) {
       old = null
       if (!moves.length) wake()
     }
-    if (moves.length || going || before) wake()
+    if (moves.length || going || before || stepping) wake()
     else settle_soon()
   }
 
@@ -551,6 +611,8 @@ const painter = (() => {
     })
     return out
   }
+  // How far along a slider a finger is: from the left, or from below.
+  const slid = ({ tap, box }, x, y) => Math.min(1, Math.max(0, tap.slide === "y" ? 1 - (y - box[1]) / box[3] : (x - box[0]) / box[2]))
   // What a page covers cannot be touched through it.
   function touch(id) {
     touched = id
@@ -564,21 +626,31 @@ const painter = (() => {
   }
 
   addEventListener("pointerdown", event => {
-    if (!frame || below.contains(event.target) || finger) return
-    fling = null
+    if (!frame || finger) return
     const { clientX: x, clientY: y } = event, found = find(x, y)
+    // What lies over the sheet of the studio keeps the finger for itself.
+    if (below.contains(event.target)) {
+      if (!found) {
+        on_sheet(event)
+        return
+      }
+      event.stopPropagation()
+    }
+    fling = null
     finger = { id: event.pointerId, x, y, found, moved: false, way: null, times: [[performance.now(), x, y]] }
     if (found?.tap.slide !== undefined) {
       finger.slide = true
-      tell({ do: "slide", id: found.tap.id, part: Math.min(1, Math.max(0, found.part)) })
+      tell({ do: "slide", id: found.tap.id, part: slid(found, x, y) })
     } else if (found && !found.tap.off) touch(found.tap.id)
-  })
+  }, true)
+  for (const kind of ["pointerup", "pointercancel"]) addEventListener(kind, event => {
+    if (below.contains(event.target) && finger?.id !== event.pointerId) on_sheet(event)
+  }, true)
   addEventListener("pointermove", event => {
     if (finger?.id !== event.pointerId) return
     const { clientX: x, clientY: y } = event
     if (finger.slide) {
-      const { tap, box } = finger.found
-      tell({ do: "slide", id: tap.id, part: Math.min(1, Math.max(0, (x - box[0]) / box[2])) })
+      tell({ do: "slide", id: finger.found.tap.id, part: slid(finger.found, x, y) })
       return
     }
     if (!finger.moved) {
@@ -668,7 +740,9 @@ const painter = (() => {
     settling = setTimeout(settle, 60)
   }
   function settle() {
-    if (!frame || finger || fling || moves.length) return settle_soon()
+    // A slab behind a word may still be on its way; nothing on it can be pressed.
+    const only_slabs = moves.every(m => m.line || frame.groups.find(g => g.key === m.key)?.mask)
+    if (!frame || finger || fling || !only_slabs) return settle_soon()
     const places = stand(frame, performance.now()), all = [...frame.says.map(s => [s, null]), ...frame.taps.map(t => [t, t.id])]
     // What lies under a page that covers everything is not read.
     const focus = document.activeElement?.dataset?.id, had = [...above.children]
@@ -719,5 +793,5 @@ const painter = (() => {
     }
   })
 
-  return { open, take, below, listen: f => { tell = f }, forget: src => { for (const k of [...pictures.keys()]) if (k.startsWith(src + " ")) pictures.delete(k) }, get frames() { return frames }, get still() { return Boolean(frame) && !asked && !moves.length && !fling && Number(above.dataset.still) === frames } }
+  return { open, take, below, listen: f => { tell = f }, covers: (x, y) => Boolean(find(x, y)), forget: src => { for (const k of [...pictures.keys()]) if (k.startsWith(src + " ")) pictures.delete(k) }, get frames() { return frames }, get still() { return Boolean(frame) && !asked && !moves.length && !fling && Number(above.dataset.still) === frames } }
 })()

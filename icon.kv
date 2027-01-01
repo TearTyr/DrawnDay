@@ -1,15 +1,15 @@
 # Draws the icon: a sheet that leans like every cut in the app, the dark piece behind it, and
-# the line of the day, which is still being drawn.
+# one stroke, which is still being drawn.
 #   kravo run icon.kv --allow-fs
 use sys.fs
 use math
 use zip
 
 const SIZE = 512
-const SHEET = [244, 241, 234]
-const SHADE = [58, 54, 80]
+const SHEET = [245, 233, 236]
+const SHADE = [240, 88, 108]
 # The three colors of the line, as in look.kv.
-const LINE = [[93, 235, 252], [143, 91, 255], [255, 97, 234]]
+const LINE = [[22, 13, 17], [22, 13, 17], [22, 13, 17]]
 const LEAN = 0.4663
 
 to four_bytes(n): return [math.floor(n / 16777216) % 256, math.floor(n / 65536) % 256, math.floor(n / 256) % 256, n % 256] end

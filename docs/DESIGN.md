@@ -2,29 +2,49 @@
 
 ## The idea
 
-One angle, one line, one picture.
+Bold like a poster, quiet like a sketchbook. Persona 5 showed how much energy type and angles can have; nothing of
+its pictures, letters or screens is used here.
 
-- **The cut.** Every slanted edge leans by the same 25 degrees: the sheet on the first page, the days of the
-  calendar, buttons, switches, sliders, the icon, and the edge behind which a page comes in.
-- **The line of the day.** The one place with a gradient. It is drawn from behind the sheet to the pencil as the
-  goal of the day is reached. A full line means: done.
-- **Your drawing is the picture.** The first page shows the sheet that is not finished, or the last drawing of
-  today, or an empty sheet. Nothing is there for decoration only, and the app never says what to draw.
+- **The split word.** A very large word (the day, the month, the date) runs into a leaning slab and changes its color
+  where it crosses. It is the one thing that makes a still picture of this app recognizable without its name.
+- **The cut.** Every slanted edge leans by the same 25 degrees: slabs, buttons, switches, the days of the calendar,
+  the steps of a goal, the icon, and the edge behind which a page comes in.
+- **Red means now.** Today, a goal as it fills, where a drawing begins and where it is kept. On the first page the
+  slab fills from below with the goal of the day and runs into the button; when the goal is reached, the slab is full
+  and the button turns to paper. In the calendar the slab fills with the days that were drawn on.
+- **Paper means chosen or done.** The chosen tool, the day of an older drawing, the best ones.
+- **Your drawing is the picture.** In the diary it stands whole, and nothing ever lies on it. The app never says what
+  to draw. Only an empty sheet carries a stroke: the one of the name.
 
-What was taken from the owner's reference picture: the dark ground, the slanted picture, the line that runs around
-it, the large letters, the calm. What was left out: the name twice on one page, the glow, the ring, small words in
-capitals, encouraging phrases, a stock portrait, icons without a job.
+| Letters | Where | Rules |
+|---|---|---|
+| Space Grotesk, 700 | The split words, large numbers, the button to draw | As large as the room allows, set tight (-5.5%), a few letters at a time |
+| Space Grotesk, 500 | Titles, the days of the calendar | 17 to 28 points |
+| Syne, 800 | The name of the app, and "BEST" | Nowhere else, so that it stays a feast |
+| Plus Jakarta Sans | Everything that is read or pressed | 12 points and more, grows with the phone's setting |
 
-| | |
+| Color | Dark | Light | |
+|---|---|---|---|
+| ground | `#160d11` | `#f5e9ec` | |
+| raised | `#27161e` | `#e9d5db` | An empty slab, what is not chosen |
+| ink | `#f5e9ec` | `#160d11` | Words, and paper |
+| now | `#f0586c` | `#c22f4b` | The red |
+| wine | `#7a4356` | `#a8808c` | The second blade, and what cannot be pressed now |
+| desk | `#2c2c2e` | `#c9c9cb` | Around a sheet. Without color, so that it does not change how colors look |
+
+No gradients, no glow, no round cards. Colors, curves and times stand in `look.kv` and nowhere else. A test there
+checks that words can be read on what lies below them (WCAG: 4.5 to 1, and 7 to 1 for the main ink).
+
+## The screens
+
+| Screen | What it is made of |
 |---|---|
-| Space Grotesk | Titles and numbers |
-| Plus Jakarta Sans | Everything that is read or pressed |
-| Syne | Only the name, when the app opens |
-| Pink | Where a drawing begins, and the end of the line |
-| Gray without color | The desk around a sheet, so that it does not change how colors look |
-
-Colors, curves and times stand in `look.kv`, for dark and light phones, and nowhere else. A test there checks that
-all words can be read on what lies below them (WCAG: 4.5 to 1, and 7 to 1 for the main ink).
+| Home | The split day, the slab of the goal, your last drawing (or the one that is not finished) up to the edge, the button to draw |
+| Month, week | The split month or the split days, arrows beside it; each day with a drawing shows a cut of it |
+| Best | "BEST" on paper, the best drawing so far, then all rounds |
+| One drawing | The whole picture, the split date, five steps for how much you like it (read aloud as "stars"), words |
+| Settings | The goal as a very large number, the week as rising steps |
+| Studio | The sheet, one row of tools. Colors open above it when asked for. Size and ink stand at the edge under the thumb, and go aside while a finger is on the sheet |
 
 ## How a screen is made
 
@@ -58,11 +78,14 @@ They go when Kravo can open a surface on Android by itself (package K4 of the KG
 
 | When | What |
 |---|---|
-| The first start of a day | The name comes up, the line is drawn, and the first page cuts over it. A touch skips it |
-| Another page | It comes in behind the leaning edge, over the one before |
-| A drawing is opened | It grows out of the place that was touched |
-| The goal comes nearer | The line goes on |
-| Another month or week | It comes in from its side |
+| The first start of a day | The name comes up, the stroke is drawn, and the first page cuts over it. A touch skips it |
+| Another page | Two blades, red and wine, run ahead of it along the cut; then the slab slides in behind its word |
+| A drawing is opened | It grows out of the place that was touched, and the slab cuts through the date |
+| Another month or week | Only the days turn, from their side, without blades |
+| Something else is chosen | The mark glides there: tabs, navigation, tools, switches |
+| A finger draws | The sliders go aside, and come back half a second after it |
+
+Nothing moves in circles, and nothing moves by itself. A page takes 0.4 seconds, and can be touched at once.
 
 With "remove animations" in Android's settings, everything is simply there.
 

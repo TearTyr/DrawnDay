@@ -240,7 +240,10 @@ async function walk() {
   await press("Draw another one")
   const draw = async (kind, points, color) => {
     await press(kind)
-    if (color) await press("Color " + color)
+    if (color) {
+      if (!await shows("On top")) await press("Colors")
+      await press("Color " + color)
+    }
     await page.mouse.move(...points[0])
     await page.mouse.down()
     for (const p of points.slice(1)) await page.mouse.move(...p, { steps: 4 })
@@ -253,8 +256,24 @@ async function walk() {
   await draw("Pencil", wave(300, 30), "#2b2622")
   await draw("Pen", [[150, 250], [200, 150], [250, 250], [150, 250]], "#b8391f")
   await draw("Eraser", [[200, 360], [200, 480]])
+  await still()
   const slide = await page.getByRole("button", { name: "Size", exact: true }).boundingBox()
-  await page.touchscreen.tap(slide.x + slide.width * 0.8, slide.y + slide.height / 2)
+  await page.touchscreen.tap(slide.x + slide.width / 2, slide.y + slide.height * 0.3)
+  // What stands over the sheet is not in the way of a line.
+  await still()
+  const middle = [slide.x + slide.width / 2, slide.y + slide.height / 2]
+  const over = () => page.evaluate(([x, y]) => painter.covers(x, y), middle)
+  const soon = async yes => {
+    for (let i = 0; i < 40 && await over() !== yes; i++) await page.waitForTimeout(100)
+    return await over() === yes
+  }
+  check("the sliders stand over the sheet", await over())
+  await page.mouse.move(200, 300)
+  await page.mouse.down()
+  check("they go aside while a finger draws", await soon(false))
+  await page.mouse.up()
+  await press("Undo")
+  check("and come back", await soon(true))
   await shot("4-studio")
   const dark = () => page.evaluate(() => {
     const d = studio.desk.firstChild.getContext("2d").getImageData(0, 0, 1500, 2000).data
@@ -304,20 +323,20 @@ async function walk() {
     await day(date)
     await take({ hue })
   }
-  check("a round for Monday is open", await shows("Choose your best: Monday, 4 January"))
-  await press("Choose your best: Monday, 4 January")
+  check("a round for Monday is open", await shows("Best of Monday, 4 January: choose it"))
+  await press("Best of Monday, 4 January: choose it")
   await shot("9-round")
   await press("This one", 1)
-  check("and then it is not", !await shows("Choose your best: Monday, 4 January"))
+  check("and then it is not", !await shows("Best of Monday, 4 January: choose it"))
   await press("Diary")
-  check("the month", await says("January"))
+  check("the month", await says("January 2027"))
   await shot("a-month")
   await press("Monday, 4 January, 2 drawings")
   check("a day with more leads to its week", await says("4 to 10 January"))
   await shot("b-week")
   await day("2027-01-12")
   await take({ hue: 260 })
-  await press(/^Choose your best: 4 to 10/)
+  await press(/^Best of 4 to 10/)
   check("the winners of the days compete", await button("This one").count() === 4)
   await press("This one")
   await press("Diary")
@@ -326,11 +345,11 @@ async function walk() {
   await shot("c-week")
   await press("Month")
   await press("The month before")
-  check("no month before the first one", !await says("December"))
+  check("no month before the first one", !await says("December 2026"))
   await day("2027-07-02")
   await take({ hue: 60 })
   check("the month and nothing else is open", (await state()).open.map(r => r.kind).join() === "month")
-  await press(/^Choose your best/)
+  await press(/^Best of /)
   await press("This one")
   await press("Diary")
   await press("Best")

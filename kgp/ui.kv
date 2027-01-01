@@ -17,8 +17,8 @@ use "./metrics.kv"
 # What holds for the whole screen. `text` is how much larger the user wants all letters.
 const SCREEN = {wide: 400, high: 800, text: 1, lean: 0.4663}
 # How close the letters of a font stand, in parts of their size, and the height of its lines.
-const SPACING = {title: -0.03, plain: 0, strong: 0, name: -0.02}
-const LINES = {title: 1.12, plain: 1.42, strong: 1.42, name: 0.95}
+const SPACING = {title: -0.03, loud: -0.055, plain: 0, strong: 0, name: -0.045}
+const LINES = {title: 1.12, loud: 1, plain: 1.42, strong: 1.42, name: 0.95}
 
 model Node:
     kind
@@ -86,10 +86,15 @@ model Node:
     to on_press(f): return self.set("press", f) end
     to label(words): return self.set("label", words) end
     # For a switch, or one of several: is it the chosen one?
+    # Only what lies between its two leaning sides is seen of what is in it. With a motion the
+    # opening moves, and what is in it stands still.
+    to mask(left = true, right = true): return self.set("mask", [left, right]) end
+    # Goes out of the way to the left while a finger is on what the app itself draws.
+    to aside(): return self.set("aside", true) end
     to chosen(yes): return self.set("chosen", yes) end
     to off(yes): return self.set("off", yes) end
     # A finger that moves along it gives a part from 0 to 1.
-    to on_slide(part, f): return self.set("slide", [part, f]) end
+    to on_slide(part, f, way = "x"): return self.set("slide", [part, f, way]) end
     # The phone's keyboard or its clock: "text", "number" or "time".
     to on_input(kind, value, f): return self.set("input", [kind, value, f]) end
     # How it comes when it was not there before, and how it goes. See the motions of the look.
@@ -326,11 +331,20 @@ to draw(out, n, group, tap):
     w = n.box[2]
     h = n.box[3]
     g = group
-    if s.has("enter") or s.has("leave") or s.has("scroll") or s.has("glide"):
+    if s.has("enter") or s.has("leave") or s.has("scroll") or s.has("glide") or s.has("mask") or s.has("aside"):
         g = length of out.groups
         new = {up: group, key: s.get("key", "{out.groups[group].key}/{g}"), box: n.box, first: length of out.items, last: 0}
         if s.has("enter"): new.enter = s.enter end
         if s.has("leave"): new.leave = s.leave end
+        if s.has("mask"):
+            # As sums of x and y * lean: the same for all points of one leaning line.
+            low = -100000
+            most = 100000
+            if s.mask[0]: low = x + (y + h) * SCREEN.lean end
+            if s.mask[1]: most = x + w + y * SCREEN.lean end
+            new.mask = [low, most]
+        end
+        if s.has("aside"): new.aside = true end
         if s.has("glide"): new.glide = true end
         if s.has("scroll"):
             new.clip = true
@@ -350,11 +364,11 @@ to draw(out, n, group, tap):
         if s.has("cut"): new.cut = s.cut.map(when(yes): return pick(yes, h * SCREEN.lean, 0) end) end
         if s.has("chosen"): new.chosen = s.chosen end
         if s.get("off", false): new.off = true end
-        if s.has("slide"): new.slide = s.slide[0] end
+        if s.has("slide"): new.slide = s.slide[2] end
         if s.has("input"): new.input = [s.input[0], "{s.input[1]}"] end
         out.taps.add(new)
     else if t is -1 and (n.kind is "text" or s.has("label")) and words_of(n) is not empty:
-        out.says.add({g: g, box: n.box, name: words_of(n), title: font_of(n) is "title"})
+        out.says.add({g: g, box: n.box, name: words_of(n), title: font_of(n) is in ["title", "loud", "name"]})
     end
     lean = s.get("cut", [false, false]).map(when(yes): return pick(yes, h * SCREEN.lean, 0) end)
     if s.has("bg") or s.has("border"):
