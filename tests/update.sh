@@ -98,8 +98,12 @@ until_there "Each week" Settings
 find_and_tap "Make a backup"
 until_there "The backup is written, with 2 drawings|Last backup" "SAVE|Save"
 adb exec-out screencap -p > screen/backup.png
-file=$(adb shell "ls /sdcard/Download /sdcard/Documents 2>/dev/null" | tr -d '\r' | grep -E '^Drawnday .*\.zip$' | head -1) || fail "There is no file of the backup"
-adb exec-out cat "'/sdcard/Download/$file'" > "$make/backup.zip"
+# Wherever Android put it.
+place=$(adb shell "find /sdcard/ -name 'Drawnday*.zip' 2>/dev/null" | tr -d '\r' | head -1)
+[ -n "$place" ] || fail "There is no file of the backup"
+file=${place##*/}
+adb shell "ls -l '$place'"
+adb pull "$place" "$make/backup.zip"
 python3 -I - "$make/backup.zip" "$before" <<'PY'
 import hashlib, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
