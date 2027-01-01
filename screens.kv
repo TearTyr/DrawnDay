@@ -913,6 +913,16 @@ end
 
 to photo_page():
     p = NOW.photo
+    if p.has("file"):
+        return over_page("photo", [ui.div().grow().pad(SIDE).gap(20).children([
+            body(p.words),
+            ui.picture(p.file).contain().grow(),
+            ui.div().row().gap(20).children([plain("Cancel", when():
+                wish("photo_stop")
+                shut()
+            end).grow(), solid("Keep", when(): wish("photo_keep", false) end).grow()])
+        ])])
+    end
     return over_page("photo", [
         ui.div().grow().pad(SIDE).gap(10).children([
             body(p.words),
@@ -1864,6 +1874,11 @@ to begin_photo(q):
         NOW.photo.words = "No sheet of paper was found. Move the corners if there is one."
     else if q.ink < 0.004:
         NOW.photo.words = "Here is your sheet, but it looks empty. Are the corners right?"
+    end
+    # Without a page (native/main.kv) the photo is a file, and is kept as it is.
+    if q.has("file"):
+        NOW.photo.file = q.file
+        NOW.photo.words = "Here is your photo."
     end
     NOW.over = {kind: "photo"}
 end

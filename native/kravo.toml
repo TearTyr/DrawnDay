@@ -1,0 +1,13 @@
+name = "drawnday-native"
+version = "0.1.0"
+entry = "main.kv"
+
+# The same Drawnday without a web page, beside the released one and with a diary of its own.
+[android]
+id = "app.drawnday.next"
+title = "Drawnday next"
+icon = "../icon.png"
+icon_background = "#08060d"
+background = "#f5e9ec"
+background_dark = "#160d11"
+pages = "none"

@@ -1,0 +1,116 @@
+#!/bin/bash
+# Tries next.apk on a phone that `adb` reaches: pages, a turned phone, typed words, a photo from a
+# file, and a reminder. What lies on the surface is pressed by its place, for a phone of 1080 by
+# 2400 dots; what Android shows, by its words.
+set -euo pipefail
+app=app.drawnday.next
+mkdir -p screen
+adb root > /dev/null; adb wait-for-device
+adb install next.apk
+home=/data/data/$app/files
+adb shell am start -W -n $app/kravo.Screen > /dev/null
+sleep 5
+adb exec-out screencap -p > screen/0-first.png
+adb shell am force-stop $app
+
+# Two drawings; each has one color, so that it can be found on the screen.
+day=$(adb shell date +%F | tr -d '\r') number=$(($(adb shell date +%s | tr -d '\r') / 86400))
+python3 - "$day" "$number" <<'PY'
+import json, struct, sys, zlib
+day, number = sys.argv[1], int(sys.argv[2])
+def png(name, color, wide, high):
+    row = b"\0" + bytes(color) * wide
+    part = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    open(name, "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">2I5B", wide, high, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(row * high)) + part(b"IEND", b""))
+png("one.png", (20, 180, 90), 600, 800)
+png("probe.png", (30, 90, 220), 900, 600)
+name = f"{day}-1000000000001.jpg"
+json.dump({"goal": {"kind": "drawings", "many": 2, "days": 0}, "reminder": {"on": True, "hour": 18, "minute": 5, "days": "1111111"}, "drawings": [{"name": name, "day": number, "way": "photo", "words": ""}], "chosen": {}, "stars": {}, "minutes": {}, "phone": {"welcomed": True, "intro": day}}, open("diary.json", "w"))
+PY
+owner=$(adb shell stat -c %u:%g $home | tr -d '\r')
+adb shell "mkdir -p $home/saved; rm -f $home/*.json"
+adb push one.png "$home/saved/$day-1000000000001.jpg" > /dev/null
+adb push diary.json $home/diary.json > /dev/null
+adb push probe.png /sdcard/Download/probe.png > /dev/null
+adb shell "chown -R $owner $home; restorecon -R $home"
+adb shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/probe.png" > /dev/null || true
+adb shell pm grant $app android.permission.POST_NOTIFICATIONS || true
+
+fail() {
+  adb exec-out screencap -p > screen/failed.png || true
+  echo "$1"
+  adb logcat -d -v brief | grep -E "AndroidRuntime|kravo" | cut -c1-300 | tail -40 || true
+  exit 1
+}
+# Waits until at least $4 parts of 1000 of the screen have the color $1 $2 $3, and keeps the picture as $5.
+color() {
+  for _ in $(seq 15); do
+    sleep 2
+    adb exec-out screencap > screen/now.raw
+    if python3 - "$@" <<'PY'
+import struct, sys
+r, g, b, want = map(int, sys.argv[1:5])
+data = open("screen/now.raw", "rb").read()
+wide, high = struct.unpack("<2I", data[:8])
+dots = [data[16 + 4 * i:19 + 4 * i] for i in range(0, wide * high, 7)]
+found = sum(all(abs(x - y) < 9 for x, y in zip(d, (r, g, b))) for d in dots) * 1000 / len(dots)
+print(f"{wide} by {high}: {found:.1f} of 1000 are {r} {g} {b}")
+sys.exit(found < want)
+PY
+    then adb exec-out screencap -p > "screen/$5.png"; return 0; fi
+    wait_away
+  done
+  return 1
+}
+words() {
+  adb shell uiautomator dump /data/local/tmp/w.xml > /dev/null 2>&1 || true
+  adb shell cat /data/local/tmp/w.xml > screen/words.xml 2>/dev/null || true
+}
+# Presses what Android calls $1.
+named() {
+  local place a b c d
+  place=$(grep -oE "(text|content-desc)=\"($1)\"[^>]*bounds=\"[^\"]*\"" screen/words.xml | grep -oE '[0-9]+' | tail -4 | paste -sd' ') || return 1
+  read -r a b c d <<< "$place"
+  adb shell input tap $(((a + c) / 2)) $(((b + d) / 2))
+  echo "Pressed $1"
+}
+# A slow machine: something of the phone itself does not answer.
+wait_away() { words; named Wait || true; }
+
+adb logcat -c
+adb shell am start -W -n $app/kravo.Screen > /dev/null
+color 20 180 90 150 1-home || fail "The drawing is not on the home page"
+adb shell dumpsys alarm | grep -q "$app" || fail "No reminder is set"
+
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1
+color 20 180 90 80 2-side || fail "The turned phone does not have the page"
+adb shell settings put system user_rotation 0
+color 20 180 90 150 3-back || fail "The page did not come back"
+
+adb shell input tap 800 600
+color 20 180 90 300 4-drawing || fail "The drawing does not open"
+adb shell input tap 400 1963
+for i in $(seq 10); do sleep 2; words; if grep -q EditText screen/words.xml; then break; fi; named Wait || true; done
+grep -q EditText screen/words.xml || fail "No window for the words"
+adb shell input text lighthouse
+sleep 1
+adb exec-out screencap -p > screen/5-words.png
+words
+named OK || fail "No OK"
+sleep 3
+adb exec-out screencap -p > screen/6-said.png
+adb shell cat $home/diary.json | grep -q lighthouse || fail "The words are not in the diary"
+adb shell input keyevent BACK
+color 20 180 90 150 7-home || fail "Android's way back does not lead home"
+
+adb shell input tap 720 1515
+for i in $(seq 15); do sleep 2; words; if named probe.png; then break; fi; named "Show roots|Downloads|Download|Wait" || true; done
+color 30 90 220 100 8-photo || fail "The chosen picture did not come"
+adb shell input tap 800 2200
+color 30 90 220 100 9-kept || fail "The picture was not kept"
+[ "$(adb shell ls $home/saved | grep -c jpg)" = 2 ] || fail "There are not two drawings"
+
+if adb logcat -d -v brief | grep -E "AndroidRuntime.*Process: app\.drawnday|the surface cannot|E/kravo"; then exit 1; fi
+rm -f screen/now.raw
+echo "The diary works without a page."

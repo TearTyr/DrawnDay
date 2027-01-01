@@ -1,0 +1,122 @@
+# Drawnday without a web page: the screens of ../screens.kv on KGP's own surface. What the page
+# did for them in pages/app.js happens here. Not here yet: the studio (M9 and M10 of the plan),
+# moving the corners of a photo, brush files, and the backup.
+#   apk build native --key KEY --kravo kravo -o next.apk
+use sys.fs
+use json
+use math
+use "../kgp/ui.kv"
+use "../kgp/surface.kv"
+use "../kgp/stage.kv"
+use "../screens.kv"
+
+const NOT_YET = "This is not in the new app yet. The Drawnday that you have can do it."
+const LATER = ["studio", "backup", "restore", "brush_import", "brush_share", "copy_out"]
+const MOST = 2000                       # dots of the longer side of a photo
+
+to fresh(): return {phone: none, dark: true, begun: false, goes_back: false, photo: "", way: "photo", field: ""} end
+
+# What the screens want to know with every event.
+to told(now, event, time):
+    p = surface.calendar(now.phone.said, time)
+    q = {wide: ui.SCREEN.wide, high: ui.SCREEN.high, text: math.min(1.6, math.max(0.8, p.text)), dark: now.dark, today: p.today, tomorrow: p.tomorrow, time: p.time, may_notify: p.may_notify}
+    for each name in event: q[name] = event[name] end
+    return q
+end
+
+to answer(now, event, time):
+    if event.do is "start":
+        now.dark = event.dark
+        # A turned phone, or another light: nothing begins anew.
+        if now.begun: event = {do: "size"} else: event = {do: "start", opened: now.phone.opened} end
+        now.begun = true
+    end
+    if event.do is "back" and not now.goes_back: return none end
+    if event.do is "input" and event.has("kind"):
+        # Android asks for the words, and told() below brings them.
+        now.field = event.id
+        f = framed(now, screens.answer(told(now, {do: "size"}, time)), time)
+        f.asks.add(["words", event.id.split(":")[0], "{event.value}", event.kind])
+        return f
+    end
+    return framed(now, screens.answer(told(now, event, time)), time)
+end
+
+to framed(now, f, time):
+    f.asks = []
+    for each w in f.wishes:
+        if w[0] is in LATER:
+            screens.PEN.open = false
+            return framed(now, screens.answer(told(now, {do: "trouble", words: NOT_YET}, time)), time)
+        end
+        if w[0] is "photo_keep": return framed(now, screens.answer(told(now, {do: "kept", name: keep_photo(now, time)}, time)), time) end
+        for each a in wished(now, w[0], w[1], time): f.asks.add(a) end
+    end
+    f.wake = -1
+    if f.again > 0: f.wake = f.again end
+    f.bars = "dark"
+    if now.dark: f.bars = "light" end
+    now.goes_back = f.back
+    return f
+end
+
+# What Android shall do for a wish of the screens.
+to wished(now, name, value, time):
+    if name is "camera" or name is "file": now.way = ui.pick(name is "camera", "photo", "file") end
+    match name:
+        "camera" -> return [["photo", true, MOST]]
+        "file" -> return [["photo", false, MOST]]
+        "browse" -> return [["browse", value]]
+        "remind" -> return [["remind", value[0], json.stringify(value[1])]]
+        "forget" -> return [["forget", value]]
+        "photo_stop" -> fs.remove(now.photo)
+        "try" -> return [["remind", "try", json.stringify(soon(now, value, time))]]
+        default -> none
+    end
+    return []
+end
+
+to soon(now, reminder, time):
+    reminder.at = surface.calendar(now.phone.said, time).time + 1000
+    return reminder
+end
+
+to keep_photo(now, time):
+    p = surface.calendar(now.phone.said, time)
+    name = "{p.today}-{p.time}.jpg"
+    fs.mkdir("saved")
+    fs.write_bytes("saved/{name}", fs.read_bytes(now.photo))
+    fs.remove(now.photo)
+    return name
+end
+
+to begin():
+    now = fresh()
+    app = stage.app(when(event, time): return answer(now, event, time) end)
+    last = {time: 0}
+    app.folder = "saved/"
+    app.phone = when(p):
+        now.phone = p
+        last.time = p.said.up
+        app.stage.calm = p.still
+    end
+    app.clock = when(time):
+        last.time = time
+        app.tell({do: "tick"}, time)
+    end
+    app.here = when(time):
+        last.time = time
+        if now.begun: app.tell({do: "tick"}, time) end
+    end
+    app.told = when(what, words, good):
+        if not good: app.tell({do: "trouble", words: words}, last.time)
+        else if what is "words": app.tell({do: "input", id: now.field, value: words}, last.time)
+        else if what is "photo" and words is not "":
+            now.photo = words
+            app.tell({do: "photo", way: now.way, whole: false, ink: 1, file: "../" + words}, last.time)
+        end
+    end
+    return app
+end
+
+surface.run(begin())

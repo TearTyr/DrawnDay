@@ -1,0 +1,77 @@
+# Drawnday without a web page (native/): built, and tried on a phone of Android's own. Nothing of
+# it is released.
+name: Native
+on:
+  push:
+    branches: [ "**" ]
+    paths: [ "native/**", "*.kv", ".github/workflows/native.yml" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  KRAVO: 5efc5234cbe66b385217391c0693f054e98c5d56
+  KGP: 46100ac1c546ffc1c21d86f7ad8c526ec93d41aaabf2aa9dde9ee3fb983171a2
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: system-images;android-37.0;default;x86_64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: TearTyr/Kravo
+          ref: ${{ env.KRAVO }}
+          path: kravo
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: TearTyr/KGP
+          ref: ${{ env.KGP }}
+          path: kgp
+          persist-credentials: false
+
+      - name: Build it
+        run: |
+          set -euo pipefail
+          bash kravo/scripts/build.sh
+          (cd kravo && ./kravo build android/apk.kv -o apk --allow-fs --allow-run)
+          ./kravo/apk key "$RUNNER_TEMP/next.key"
+          ./kravo/apk build native --key "$RUNNER_TEMP/next.key" --kravo ./kravo/kravo -o next.apk
+
+      - name: Start a phone
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$tools/sdkmanager" --licenses > /dev/null || true
+          "$tools/sdkmanager" "platform-tools" "emulator" "$IMAGE" > /dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$tools/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
+            -no-metrics -gpu swangle_indirect -memory 4096 > emulator.txt 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done' || { tail -50 emulator.txt; exit 1; }
+
+      - name: The diary works without a page
+        run: bash tests/native.sh
+
+      - name: Keep the app and the pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native
+          path: |
+            next.apk
+            screen/
+          if-no-files-found: ignore
