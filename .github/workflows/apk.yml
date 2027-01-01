@@ -11,7 +11,7 @@ permissions:
 
 env:
   # The Kravo that this app is built with. Change it on purpose, and try the app then.
-  KRAVO: 48a48a80906ec87e465c024df8131a3c155cc69d
+  KRAVO: 84224785d8be22818b6e4d83f20ec475dfee70ab
 
 jobs:
   apk:
@@ -38,9 +38,9 @@ jobs:
       - name: The diary counts and chooses, the look can be read, and the screens say what they should
         run: |
           set -euo pipefail
-          for f in days paper diary look kgp/ui; do ./kravo/kravo test --allow-fs "$f.kv"; done
+          for f in days paper diary look kgp/ui kgp/sut; do ./kravo/kravo test --allow-fs "$f.kv"; done
           # This one keeps a diary of its own.
-          (cp -r *.kv kgp "$RUNNER_TEMP" && cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/kravo/kravo" test --allow-fs screens.kv)
+          (cp -r *.kv kgp tests "$RUNNER_TEMP" && cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/kravo/kravo" test --allow-fs screens.kv && "$GITHUB_WORKSPACE/kravo/kravo" test --allow-fs brushes.kv)
 
       - name: Walk through the app as a person would
         run: |
@@ -49,12 +49,12 @@ jobs:
           # Only for this check; the app itself needs nothing from outside.
           npm install --no-save --silent playwright@1.66.1
           npx playwright install --with-deps chromium > /dev/null
-          for part in looks layers; do node tests/phone.js ./diary pictures $part > $part.txt 2>&1 || echo "exit 1" >> $part.txt & done
+          for part in looks layers brushes; do node tests/phone.js ./diary pictures $part > $part.txt 2>&1 || echo "exit 1" >> $part.txt & done
           good=yes
           node tests/phone.js ./diary pictures || good=
           wait
-          cat looks.txt layers.txt
-          [ -n "$good" ] && ! grep -q "^exit 1" looks.txt layers.txt
+          cat looks.txt layers.txt brushes.txt
+          [ -n "$good" ] && ! grep -q "^exit 1" looks.txt layers.txt brushes.txt
 
       - name: Build the app
         env:
@@ -72,6 +72,8 @@ jobs:
           fi
           # Each build is newer than the one before it, so that a phone takes it as an update.
           sed -i "s/^version = .*/version = \"0.1.$GITHUB_RUN_NUMBER\"/" kravo.toml
+          sed -i "s/^const VERSION = .*/const VERSION = \"0.1.$GITHUB_RUN_NUMBER\"/" pages/app.js
+          grep -q "\"0.1.$GITHUB_RUN_NUMBER\"" pages/app.js
           ./kravo/apk build . --key "$key" --kravo ./kravo/kravo -o Drawnday.apk
           rm -f "$key"
 
@@ -207,3 +209,21 @@ jobs:
           set -euo pipefail
           gh release view newest > /dev/null 2>&1 || gh release create newest --target "$GITHUB_SHA" --title "Drawnday, the newest" --notes "Always the app from main."
           gh release upload newest Drawnday.apk --clobber
+
+      # This repository is private, so phones cannot ask it. The public one holds only the app and
+      # the number of its version; each phone that has the app looks there when it starts.
+      - name: Tell the phones
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_REPO: ${{ github.repository_owner }}/DrawnDay-App
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::There is no secret RELEASES_TOKEN, so no phone hears of this version. See the README."
+            exit 0
+          fi
+          v="0.1.$GITHUB_RUN_NUMBER"
+          printf '{"version": "%s", "link": "https://github.com/%s/releases/download/v%s/Drawnday.apk"}\n' "$v" "$GH_REPO" "$v" > newest.json
+          # A second try of the same run replaces its files.
+          gh release view "v$v" > /dev/null 2>&1 || gh release create "v$v" --title "Drawnday $v" --notes "Open Drawnday.apk on the phone. It installs over the older version and keeps your drawings."
+          gh release upload "v$v" Drawnday.apk newest.json --clobber

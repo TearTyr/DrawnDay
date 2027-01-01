@@ -1,0 +1,106 @@
+# The user's own brushes: brushes.json keeps them in the order they came, and saved/ has the
+# pictures of their tips and grains. Two brushes may share a picture.
+use json
+use math
+use sys.fs
+use "./kgp/sut.kv" as sut
+
+const FILE = "brushes.json"
+const COPY = "brushes.copy.json"
+const INSIDE = "brush-in.sut"       # a file of Clip Studio on its way in
+const MOST = 2000
+
+to load():
+    for each file in [FILE, COPY]:
+        try:
+            found = json.parse(fs.read(file))
+            if found is a list: return found end
+        catch e: continue end
+    end
+    return []
+end
+
+# One after the other, as the diary does it.
+to keep(all):
+    fs.write(COPY, json.stringify(all))
+    fs.write(FILE, json.stringify(all))
+    return all
+end
+
+# Each new one gets a number of its own, and a folder with this name that is there already takes them in.
+to add(all, folder, new):
+    last = 0
+    for each b in all: last = math.max(last, b.id) end
+    for each b in new:
+        if length of all is MOST: raise "There is room for {MOST} brushes." end
+        last += 1
+        b.id = last
+        b.folder = folder
+        all.add(b)
+    end
+    return keep(all)
+end
+
+to drop(all, ids):
+    left = all.filter(when(b): return b.id is not in ids end)
+    used = {}
+    for each b in left:
+        used[b.tip] = true
+        used[b.grain] = true
+    end
+    gone = all.filter(when(b): return b.id is in ids end)
+    keep(left)
+    for each b in gone:
+        for each name in [b.tip, b.grain]:
+            if name is not "" and not used.has(name) and fs.exists("saved/{name}"): fs.remove("saved/{name}") end
+        end
+    end
+    return left
+end
+
+to folders(all):
+    out = []
+    for each b in all:
+        if b.folder is not in out: out.add(b.folder) end
+    end
+    return out
+end
+
+# What a file of Clip Studio says, with its open pictures as files in saved/.
+to read_clip():
+    file = "saved/{INSIDE}"
+    bytes = fs.read_bytes(file)
+    fs.remove(file)
+    found = sut.read(bytes)
+    names = []
+    for each tip in found.tips:
+        names.add("brush-in-{length of names}.png")
+        fs.write_bytes("saved/{names[-1]}", tip)
+    end
+    name_of = when(i): return name_at(i, names) end
+    return {brushes: found.brushes.map(when(b): return {name: b.name, settings: b.settings, tip: name_of(b.tip), grain: name_of(b.grain)} end)}
+end
+to name_at(i, names):
+    if i is none: return "" end
+    return names[i]
+end
+
+test "brushes come, share a picture and go":
+    fs.mkdir("saved")
+    fs.write("saved/tip-a.png", "a")
+    fs.write("saved/tip-b.png", "b")
+    all = add([], "Inks", [{name: "One", tip: "tip-a.png", grain: ""}, {name: "Two", tip: "tip-a.png", grain: "tip-b.png"}])
+    all = add(all, "Mine", [{name: "Three", tip: "", grain: ""}])
+    assert load().map(when(b): return b.id end) is [1, 2, 3]
+    assert folders(all) is ["Inks", "Mine"]
+    all = drop(all, [2])
+    assert fs.exists("saved/tip-a.png") and not fs.exists("saved/tip-b.png")
+    all = drop(all, [1])
+    assert not fs.exists("saved/tip-a.png")
+    # A broken file is no reason to lose them.
+    fs.write(FILE, "[oh")
+    assert load().map(when(b): return b.name end) is ["Three"]
+    fs.write_bytes("saved/{INSIDE}", fs.read_bytes("tests/brush.sut"))
+    assert read_clip().brushes.map(when(b): return b.name end) is ["Tusche 墨 😀", "Pencil"]
+    assert not fs.exists("saved/{INSIDE}")
+end

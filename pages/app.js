@@ -3,6 +3,8 @@
 // a frame for the painter and with wishes, such as "camera". No screen is made here.
 "use strict"
 
+const VERSION = "0.1.0"         // the build writes the real one here (.github/workflows/apk.yml)
+
 const two = n => String(n).padStart(2, "0")
 const dark = matchMedia("(prefers-color-scheme: dark)")
 
@@ -13,7 +15,7 @@ Object.assign(ruler.style, { position: "fixed", visibility: "hidden", font: "100
 document.body.append(ruler)
 
 // Events go one after another. Of a finger that slides, only the newest counts.
-let line = [], busy = false, again, has_back = false, started = false
+let line = [], busy = false, asked = null, settled = Promise.resolve(), again, has_back = false, started = false
 function tell(event) {
   // The phone may say its size before anything is there.
   if (event.do === "start") started = true
@@ -24,14 +26,16 @@ function tell(event) {
     line.pop()
   }
   line.push(event)
-  return go()
+  if (!busy) settled = go()
+  return settled
 }
+// Is something on its way that may change the tool? A stroke that begins now waits for the answer.
+const choosing = () => [asked, ...line].some(e => ["press", "slide", "input", "brushes"].includes(e?.do)) ? settled : null
 
 async function go() {
-  if (busy) return
   busy = true
   while (line.length) {
-    const event = line.shift(), d = new Date(), next = new Date(d)
+    const event = asked = line.shift(), d = new Date(), next = new Date(d)
     next.setHours(24, 0, 0, 0)
     try {
       show(await kravo.ask({
@@ -42,6 +46,7 @@ async function go() {
     } catch (error) {
       trouble(error, event)
     }
+    asked = null
   }
   busy = false
 }
@@ -129,7 +134,60 @@ function chooser(way, camera) {
   return () => input.click()
 }
 
+// --- brushes ---
+
+// The same picture is kept once, however many brushes have it.
+async function keep_mask(blob) {
+  if (!blob) return ""
+  const sum = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))
+  const name = "tip-" + [...sum.slice(0, 12)].map(b => b.toString(16).padStart(2, "0")).join("") + ".png"
+  await kravo.save(name, blob)
+  return name
+}
+
+const brush_files = document.createElement("input")
+Object.assign(brush_files, { type: "file", multiple: true, hidden: true, id: "brushes" })
+brush_files.onchange = async () => {
+  const files = [...brush_files.files]
+  brush_files.value = ""
+  for (const file of files) {
+    try {
+      const { folder, list } = await brushes.read(file, async blob => {
+        await kravo.save("brush-in.sut", blob)
+        return kravo.ask({ what: "clip" })
+      })
+      const add = []
+      for (const b of list) if (!b.wrong) add.push({ ...b, tip: await keep_mask(b.tip), grain: await keep_mask(b.grain) })
+      await tell({ do: "brushes", folder, add, wrong: list.filter(b => b.wrong) })
+    } catch (error) {
+      await tell({ do: "trouble", words: `${file.name}: ${error.message}` })
+    }
+  }
+}
+document.body.append(brush_files)
+
+async function share_brushes({ list, folder }) {
+  const picture = async name => name ? (await fetch("/saved/" + name)).blob() : null
+  const whole = await Promise.all(list.map(async b => ({ ...b, tip: await picture(b.tip), grain: await picture(b.grain), names: b })))
+  // Infinite Painter shows a stroke of 512 by 128 points.
+  const [name, file] = await brushes.write(whole, folder, async b => (await studio.preview(b.names, 512, 128, "#000000", null)).convertToBlob({ type: "image/png" }))
+  await kravo.share(name, file)
+}
+
+// Asks once at each start whether a newer version is there; without a network nothing happens.
+async function look_for_newer() {
+  const answer = await fetch("/newest.json")
+  if (!answer.ok) return
+  const { version, link } = await answer.json(), parts = v => String(v).split(".").map(Number)
+  const [a, b] = [parts(version), parts(VERSION)], i = a.findIndex((n, i) => n !== b[i])
+  if (/^\d+\.\d+\.\d+$/.test(version) && i >= 0 && a[i] > b[i] && link.startsWith("https://github.com/TearTyr/")) await tell({ do: "newer", version, link })
+}
+
 const WISHES = {
+  brush_import: () => brush_files.click(),
+  brush_share: share_brushes,
+  // A link to somewhere else opens in the browser, which loads the file; Android asks before it installs.
+  browse: link => { location.href = link },
   camera: chooser("photo", true),
   file: chooser("file", false),
   photo_turn: () => crop.turn(),
@@ -166,6 +224,7 @@ const WISHES = {
 studio.listen(more => tell(more.trouble ? { do: "trouble", words: more.trouble } : { do: "studio", ...more }))
 painter.listen(tell)
 painter.lend(src => studio.small(src))
+studio.wait_for(choosing)
 
 // --- the start ---
 
@@ -185,7 +244,8 @@ function older() {
 }
 painter.open().then(async () => {
   const old = older()
-  await tell({ do: "start", opened: kravo.opened_by(), old })
+  await tell({ do: "start", opened: kravo.opened_by(), old, version: VERSION })
+  look_for_newer().catch(() => {})
   for (const name of ["timer", "draft", "reminded"]) localStorage.removeItem(name)
 }).catch(error => {
   // Without a picture there is at least a word.

@@ -7,6 +7,7 @@ use sys.fs
 use "./kgp/ui.kv"
 use "./look.kv"
 use "./diary.kv"
+use "./brushes.kv" as brushes
 
 const SIDE = 24
 const NOW = {
@@ -17,7 +18,7 @@ const NOW = {
     typing: "",
     photo: {words: "", clean: true, way: "photo"},
     dark: true, today: "", time: 0, tomorrow: 0, may_notify: true,
-    opened: "", intro_until: 0, turn: none, arriving: false, hero: "", wishes: [], actions: {}, slide_begins: false, d: none, d_of: "", c: {}
+    opened: "", intro_until: 0, turn: none, arriving: false, hero: "", wishes: [], actions: {}, slide_begins: false, newer: none, version: "", d: none, d_of: "", c: {}
 }
 const PEN = {
     open: false, kind: "Pen", brush: "Pen", color: "#2b2622", hue: 27, full: 0.21, light: 0.17, on_ring: false, steady: 15, undo: false, redo: false,
@@ -25,10 +26,13 @@ const PEN = {
     card: "", blends: false,
     # The layers from below to above, as the sheet tells them, the one in the hand, and the size.
     layers: [], at: 0, most: 1, sheet: [1500, 2000],
+    # The user's own brushes, which folder of them is open, and what was asked once already.
+    mine: [], folder: "", sure: "", changed: false,
     size: {Pencil: 12, Charcoal: 48, Pen: 14, Liner: 6, Marker: 45, Brush: 60, Airbrush: 180, Eraser: 50, Smudge: 60},
     strength: {Pencil: 70, Charcoal: 80, Pen: 100, Liner: 100, Marker: 45, Brush: 60, Airbrush: 35, Eraser: 100, Smudge: 80}
 }
 const BRUSHES = ["Pencil", "Charcoal", "Pen", "Liner", "Marker", "Brush", "Airbrush"]
+const OWN = "own "          # before the number of a brush of the user
 const INKS = ["#2b2622", "#7a7168", "#ffffff", "#b8391f", "#e8833a", "#f0c23c", "#6c8f3c", "#2f7d6d", "#3b78b5", "#3a3f86", "#8a4b8f", "#d98aa0", "#7c4a2b", "#e9c9a5"]
 # What a new sheet can be. Any other size can be written.
 const SHEETS = [
@@ -88,6 +92,10 @@ to icon(name, size = 22, color = none, thick = 1.6):
         "check" -> lines = [[4, 12.5, 9.5, 18, 20, 6]]
         "undo" -> lines = [[8, 5, 4, 9, 8, 13], ui.curve([4, 9, 15, 9, 20, 9, 20, 18])]
         "redo" -> lines = [[16, 5, 20, 9, 16, 13], ui.curve([20, 9, 9, 9, 4, 9, 4, 18])]
+        "import" -> lines = [[12, 3, 12, 14], [7, 9, 12, 14, 17, 9], [4, 14, 4, 20, 20, 20, 20, 14]]
+        "share" -> lines = [[12, 15, 12, 3], [7, 8, 12, 3, 17, 8], [4, 14, 4, 20, 20, 20, 20, 14]]
+        "tune" -> lines = [[4, 7, 11, 7], [15, 7, 20, 7], ui.circle(13, 7, 2), [4, 17, 7, 17], [11, 17, 20, 17], ui.circle(9, 17, 2)]
+        "fold" -> lines = [[6, 9, 12, 15, 18, 9]]
         "plus" -> lines = [[12, 4, 12, 20], [4, 12, 20, 12]]
         "eye" -> lines = [ui.curve([2, 12, 7, 4.5, 17, 4.5, 22, 12]), ui.curve([2, 12, 7, 19.5, 17, 19.5, 22, 12]), ui.circle(12, 12, 3)]
         "eye_off" -> lines = [ui.curve([2, 10, 7, 17, 17, 17, 22, 10]), [5, 14, 3.5, 17], [12, 15.5, 12, 18.5], [19, 14, 20.5, 17]]
@@ -695,7 +703,8 @@ to settings_page():
         rule(),
         ui.div().gap(12).children(reminding),
         rule(),
-        quiet("Everything stays on this phone. The app has no access to the network. Android's own backup may keep a copy for you.")
+        quiet("Everything stays on this phone. The app uses the network for one thing only: to see whether a newer version is there. Android's own backup may keep a copy for you."),
+        newer_line(), quiet("Version {NOW.version}", 13)
     ]).gap(24).padding(28, SIDE, SIDE, SIDE)
 end
 
@@ -900,8 +909,14 @@ end
 # symbol, and a touch beside it closes it.
 
 to show_card(name):
+    PEN.sure = ""
     PEN.card = ui.pick(PEN.card is name, "", name)
     PEN.blends = false
+    # The list begins where the brush in the hand is.
+    if PEN.card is "brushes":
+        PEN.folder = ""
+        if own_of(PEN.brush) is not none: PEN.folder = own_of(PEN.brush).folder end
+    end
 end
 
 # A symbol that can be seen on white paper and on the dark desk: with an edge around it.
@@ -918,9 +933,10 @@ to studio_page():
     h = ui.SCREEN.high
     act = when(name): return when(): wish(name) end end
     tool = when(name, label, on, action, drawn):
+        # The one in the hand lies on a field of its own; the others keep their full color.
         mark = none
-        if on: mark = ui.div().absolute(22, 42).width(4).height(4).round(2).bg(c.now) end
-        return ui.div().width(48).height(52).label(label).chosen(on).on_press(action).children([drawn, mark])
+        if on: mark = ui.div().absolute(3, 5).width(42).height(42).round(13).bg(c.ink) end
+        return ui.div().width(48).height(52).label(label).key("tool {name}").chosen(on).on_press(action).children([mark, drawn])
     end
     pick_tool = when(kind, card):
         if PEN.kind is kind:
@@ -930,8 +946,10 @@ to studio_page():
             PEN.card = ""
         end
     end
+    drawn_ = PEN.brush
+    if own_of(PEN.brush) is not none: drawn_ = own_of(PEN.brush).name end
     drawing_ = PEN.kind is not "Eraser" and PEN.kind is not "Smudge"
-    shade = when(on): return ui.pick(on, c.ink, c.quiet) end
+    shade = when(on): return ui.pick(on, c.ground, c.ink) end
     # How large and how strong, as a dot in a ring.
     dot = 4 + 18 * part_of_size()
     ring = [
@@ -939,7 +957,7 @@ to studio_page():
         ui.div().absolute(24 - dot / 2, 26 - dot / 2).width(dot).height(dot).round(dot / 2).bg(c.ink).dim(0.25 + 0.75 * PEN.strength[PEN.kind] / 100)
     ]
     bar = ui.div().row().height(52).width(252).round(18).bg(c.ground).border(1, c.raised).pads(0, 6).children([
-        tool("brush", "Brushes, now {PEN.brush}", drawing_, when(): pick_tool(PEN.brush, "brushes") end, icon("brush", 23, shade(drawing_)).absolute(12, 13)),
+        tool("brush", "Brushes, now {drawn_}", drawing_, when(): pick_tool(PEN.brush, "brushes") end, icon("brush", 23, shade(drawing_)).absolute(12, 13)),
         tool("smudge", "Smudge", PEN.kind is "Smudge", when(): pick_tool("Smudge", "size") end, icon("smudge", 23, shade(PEN.kind is "Smudge")).absolute(12, 13)),
         tool("eraser", "Eraser", PEN.kind is "Eraser", when(): pick_tool("Eraser", "size") end, icon("eraser", 23, shade(PEN.kind is "Eraser")).absolute(12, 13)),
         tool("size", "Size and strength", false, when(): show_card("size") end, ui.div().absolute(0, 0).width(48).height(52).children(ring)),
@@ -959,7 +977,7 @@ to studio_page():
         bar.absolute((w - 252) / 2, floor_)
     ]
     if PEN.card is not "" and (PEN.card is not "layers" or PEN.layers is not empty):
-        over.add({brushes: brushes_card, size: size_card, color: color_card, layers: layers_card, more: more_card}[PEN.card]().key("card {PEN.card}").enter("fade"))
+        over.add({brushes: brushes_card, size: size_card, color: color_card, layers: layers_card, more: more_card, tune: tune_card}[PEN.card]().key("card {PEN.card}").enter("fade"))
     end
     return ui.div().cover().key("studio").enter("cut").leave("cut_back").children([
         ui.hole("desk").cover(), ui.div().cover().key("around").aside().children(over)
@@ -996,6 +1014,7 @@ to part_of_size(): return math.min(1, math.sqrt(math.max(0, PEN.size[PEN.kind] -
 
 # A stroke as the brush makes it: thin, thick, thin.
 to stroke_of(kind, wide, high, color):
+    if own_of(kind) is not none: return picture_of(own_of(kind), color, ui.pick(kind is PEN.brush and PEN.card is "brushes", NOW.c.raised, NOW.c.ground)).width(wide).height(high) end
     size = PEN.size[kind]
     thick = math.max(0.8, math.min(high * 0.5, size * 0.28))
     lines = [ui.curve([2, 30, 30, 4, 40, 4, 60, 20, 78, 34, 90, 30, 118, 8])]
@@ -1008,19 +1027,200 @@ to stroke_of(kind, wide, high, color):
     return n.set("thick", [math.max(0.6, thick * 0.3), thick])
 end
 
+# --- the user's own brushes ---
+
+to own_of(kind):
+    if not kind.starts_with(OWN): return none end
+    for each b in PEN.mine:
+        if kind is "{OWN}{b.id}": return b end
+    end
+    return none
+end
+
+to take_brushes(all):
+    PEN.mine = all
+    for each b in all:
+        kind = "{OWN}{b.id}"
+        if not PEN.size.has(kind):
+            PEN.size[kind] = b.size
+            PEN.strength[kind] = b.strength
+        end
+    end
+    if PEN.brush.starts_with(OWN) and own_of(PEN.brush) is none: PEN.brush = "Pen" end
+    if PEN.kind.starts_with(OWN) and own_of(PEN.kind) is none: PEN.kind = "Pen" end
+end
+
+to joined(a, b):
+    out = a.slice(0)
+    for each one in b: out.add(one) end
+    return out
+end
+
+# What was tuned is written with the next event after the slider, and not with each of its moves.
+to keep_brushes():
+    if PEN.changed: brushes.keep(PEN.mine) end
+    PEN.changed = false
+end
+
+to picture_of(b, color, ground):
+    numbers = {}
+    for each name in b:
+        if name is not in ["notes", "name", "folder", "id"]: numbers[name] = b[name] end
+    end
+    return ui.picture("brush {color} {ground} {json.stringify(numbers)}")
+end
+
+to brushes_came(q):
+    words = []
+    new = q.add
+    if new is not empty:
+        PEN.folder = q.folder
+        take_brushes(brushes.add(PEN.mine, q.folder, new))
+        PEN.brush = "{OWN}{PEN.mine[-length of new].id}"
+        PEN.kind = PEN.brush
+        PEN.card = "brushes"
+        words.add("{many(length of new, "brush").replace("brushs", "brushes")} came in.")
+        close = length of new.filter(when(b): return b.notes is not empty end)
+        if close > 0: words.add("{close} only close to the original: see why with the two sliders beside the name.") end
+    end
+    if q.wrong is not empty:
+        words.add("Not read: " + q.wrong.slice(0, 3).map(when(w): return "{w.wrong} ({w.why})" end).join(", ") + ui.pick(length of q.wrong > 3, " and {length of q.wrong - 3} more", "") + ".")
+    end
+    say_trouble(words.join(" "))
+end
+
+to forget_brushes(list):
+    ids = list.map(when(b): return b.id end)
+    take_brushes(brushes.drop(PEN.mine, ids))
+    PEN.sure = ""
+end
+
+to small_button(name, label, action, color = none):
+    return ui.div().width(44).height(48).label(label).on_press(action).children([icon(name, 19, color otherwise NOW.c.quiet).absolute(12, 14)])
+end
+
 to brushes_card():
     c = NOW.c
     wide = card_wide()
-    rows = BRUSHES.map(when(kind):
+    row = when(kind, name, more):
         on = kind is PEN.brush
-        return ui.div().row().height(54).items("middle").round(10).pads(0, 12).gap(14).bg(ui.pick(on, c.raised, c.ground)).label(kind).chosen(on).on_press(when():
-            PEN.brush = kind
-            PEN.kind = kind
-            PEN.card = ""
-        end).children([ui.text({Brush: "Soft brush"}.get(kind, kind)).size(15).color(ui.pick(on, c.ink, c.quiet)).width(96), ui.div().grow(), stroke_of(kind, 120, 34, ui.pick(on, c.ink, c.quiet))])
-    end)
-    high = math.min(card_most(), 16 + 54 * length of rows)
-    return card(wide, high, [ui.div().height(high).scroll("y").key("brushes").pad(8).children(rows)])
+        return ui.div().row().height(54).items("middle").round(10).bg(ui.pick(on, c.raised, c.ground)).children([
+            ui.div().row().grow().height(54).items("middle").padding(0, 8, 0, 12).label(name).chosen(on).on_press(when():
+                # Once more on the same one: its numbers.
+                if PEN.brush is kind and PEN.kind is kind and own_of(kind) is not none:
+                    PEN.card = "tune"
+                else:
+                    PEN.card = ""
+                end
+                PEN.brush = kind
+                PEN.kind = kind
+            end).children([ui.text(name).size(15).color(ui.pick(on, c.ink, c.quiet)).grow(), stroke_of(kind, 112, 32, ui.pick(on, c.ink, c.quiet))]),
+            more
+        ])
+    end
+    # One folder is open at a time; the brushes of the app are one too, once there are others.
+    rows = []
+    rows_high = 0
+    if PEN.mine is not empty:
+        rows_high += 48
+        rows.add(ui.div().row().height(48).items("middle").gap(8).padding(0, 0, 0, 12).label("Folder Drawnday").chosen(PEN.folder is "").on_press(when(): PEN.folder = "" end).children([
+            ui.text("Drawnday").size(13).color(c.ink), ui.text("{length of BRUSHES}").size(13).color(c.quiet), icon(ui.pick(PEN.folder is "", "fold", "next"), 15, c.quiet)
+        ]))
+    end
+    if PEN.folder is "" or PEN.mine is empty:
+        rows_high += 54 * length of BRUSHES
+        for each kind in BRUSHES: rows.add(row(kind, {Brush: "Soft brush"}.get(kind, kind), none)) end
+    end
+    for each folder in brushes.folders(PEN.mine):
+        list = PEN.mine.filter(when(b): return b.folder is folder end)
+        open_ = PEN.folder is folder
+        asks = PEN.sure is folder
+        kids = [ui.div().row().grow().height(48).items("middle").gap(8).padding(0, 0, 0, 12).label("Folder {folder}").chosen(open_).on_press(folding(folder)).children([
+            ui.text(folder).size(13).color(c.ink), ui.text("{length of list}").size(13).color(c.quiet), icon(ui.pick(open_, "fold", "next"), 15, c.quiet)
+        ])]
+        if open_:
+            kids.add(small_button("share", "Share the folder {folder}", sharing(list, folder)))
+            kids.add(small_button("trash", ui.pick(asks, "Delete these brushes for ever?", "Delete the folder {folder}"), dropping(folder, list), ui.pick(asks, c.now, none)))
+        end
+        rows.add(ui.div().row().height(48).items("middle").children(kids))
+        rows_high += 48 + ui.pick(asks, 30, 0) + ui.pick(open_, 54 * length of list, 0)
+        if asks: rows.add(ui.div().pads(0, 12).height(30).children([ui.text("Touch it again to delete them.").size(13).color(c.now)])) end
+        if open_:
+            for each b in list:
+                kind = "{OWN}{b.id}"
+                more = none
+                if kind is PEN.brush: more = small_button("tune", "Tune {b.name}", when(): show_card("tune") end, c.ink) end
+                rows.add(row(kind, b.name, more))
+            end
+        end
+    end
+    high = math.min(card_most(), 64 + rows_high)
+    return card(wide, high, [
+        ui.div().row().items("middle").height(48).padding(0, 4, 0, 20).children([
+            ui.text("Brushes").size(15).color(c.ink).grow(), small_button("import", "Import brushes", when(): wish("brush_import") end, c.ink)
+        ]),
+        ui.div().height(high - 48).scroll("y").key("brushes").padding(0, 8, 8, 8).children(rows)
+    ])
+end
+# Made outside of the loop, so that each has its own folder.
+to folding(folder): return when(): PEN.folder = ui.pick(PEN.folder is folder, "", folder) end end
+to sharing(list, folder): return when(): wish("brush_share", {list: list, folder: folder}) end end
+to dropping(sure, list): return when():
+    if PEN.sure is sure: forget_brushes(list) else: PEN.sure = sure end
+end end
+
+# The numbers of a brush of the user.
+to tune_card():
+    c = NOW.c
+    b = own_of(PEN.brush)
+    if b is none: return brushes_card() end
+    wide = card_wide()
+    room = wide - 36
+    part = when(words, name, most, shown = none):
+        return thin(words, shown otherwise "{math.round(b[name] * 100)}%", math.min(1, math.sqrt(b[name] / most)), room, when(v):
+            b[name] = math.round(v * v * most * 1000) / 1000
+            # At no distance at all a line would never end.
+            if name is "step": b.step = math.max(0.02, b.step) end
+            if name is "flow": b.flow = math.max(0.01, b.flow) end
+            PEN.changed = true
+        end)
+    end
+    sliders = [
+        part("Distance of prints", "step", 2), part("Flow", "flow", 1), part("Size without pressure", "thin", 1), part("Flow without pressure", "faint", 1),
+        part("Scatter", "scatter", 3), part("Turn by chance", "spin", 1), part("Uneven size", "rough", 1)
+    ]
+    if b.tip is "": sliders.add(part("Hard edge", "hard", 1)) end
+    if b.grain is not "":
+        sliders.add(part("Grain", "grain_depth", 1))
+        sliders.add(part("Size of the grain", "grain_scale", 4))
+    end
+    sliders.add(part("Other hues by chance", "hue", 1))
+    notes = none
+    if b.notes is not empty: notes = ui.div().gap(4).children(joined([ui.text("Not as in the original").size(13).color(c.ink)], b.notes.map(when(n): return ui.text(n).size(13).color(c.quiet) end))) end
+    asks = PEN.sure is "brush"
+    drop = dropping("brush", [b])
+    high = math.min(card_most(), 140 + 54 * length of sliders + 40 * length of b.notes)
+    return card(wide, high, [
+        ui.div().row().items("middle").height(48).padding(0, 4, 0, 4).children([
+            small_button("before", "All brushes", when(): show_card("brushes") end, c.ink), ui.text(b.name).size(15).color(c.ink).grow(),
+            small_button("share", "Share {b.name}", sharing([b], b.folder), c.ink),
+            small_button("trash", ui.pick(asks, "Delete this brush for ever?", "Delete {b.name}"), when():
+                drop()
+                if own_of(PEN.brush) is not b: PEN.card = "brushes" end
+            end, ui.pick(asks, c.now, c.ink))
+        ]),
+        ui.div().height(64).items("middle").justify("middle").children([picture_of(b, c.ink, c.ground).width(200).height(56)]),
+        ui.div().height(high - 112).scroll("y").key("tune").padding(4, 18, 18, 18).gap(4).children(joined([notes], sliders))
+    ])
+end
+
+# --- a newer version ---
+
+to newer_line():
+    if NOW.newer is none: return none end
+    return ui.div().row().height(52).items("middle").children([
+        ui.text("Version {NOW.newer.version} is ready").size(15).color(NOW.c.ink).grow(), plain("Get it", when(): wish("browse", NOW.newer.link) end)
+    ])
 end
 
 to size_card():
@@ -1328,7 +1528,9 @@ to screen():
             tab("home", "Home", "home", when(): go("home") end), tab("studio", "Studio", "pen", draw_now),
             tab("month", "Diary", "diary", when(): go("month") end), tab("settings", "Settings", "settings", when(): go("settings") end)
         ])
-        layers.add(ui.div().cover().bg(c.ground).children([tabs, page, nav]))
+        news = none
+        if NOW.view is "home" and newer_line() is not none: news = ui.div().pads(0, SIDE).line_above(c.line).children([newer_line()]) end
+        layers.add(ui.div().cover().bg(c.ground).children([tabs, page, news, nav]))
         NOW.first = false
     end
     if NOW.trouble is not empty:
@@ -1374,6 +1576,8 @@ to event(q):
         "draft" -> remember({draft: q.name})
         "studio" -> studio_says(q)
         "trouble" -> say_trouble(q.words)
+        "brushes" -> brushes_came(q)
+        "newer" -> NOW.newer = {version: q.version, link: q.link}
         default -> none
     end
 end
@@ -1382,6 +1586,8 @@ to start(q):
     old = q.get("old", {})
     if old is not empty: remember(old) end
     NOW.opened = q.opened
+    NOW.version = q.get("version", "")
+    take_brushes(brushes.load())
     # The page may begin anew while this program goes on.
     PEN.open = false
     shut()
@@ -1473,6 +1679,7 @@ to answer(q):
     # The diary is read again when something may have changed: at the start, and on a new day.
     if NOW.d is none or NOW.d_of is not q.today or q.do is "start": change({what: "state"}) end
     NOW.d_of = q.today
+    if q.do is not "slide": keep_brushes() end
     event(q)
     if NOW.view is "intro" and q.do is not "start" and NOW.time is at least NOW.intro_until: arrive() end
     if NOW.time is at least NOW.trouble_until: NOW.trouble = "" end
@@ -1486,7 +1693,7 @@ to answer(q):
     out.desk = NOW.c.desk
     out.ground = NOW.c.ground
     out.dark = q.dark
-    if PEN.open: out.pen = {kind: PEN.kind, color: PEN.color, steady: PEN.steady, size: PEN.size[PEN.kind], strength: PEN.strength[PEN.kind]} end
+    if PEN.open: out.pen = {own: own_of(PEN.kind), kind: PEN.kind, color: PEN.color, steady: PEN.steady, size: PEN.size[PEN.kind], strength: PEN.strength[PEN.kind]} end
     if q.do is "start": out.motions = look.MOTIONS end
     # When to ask again by itself, if ever.
     wait = 0
@@ -1587,4 +1794,41 @@ test "colors go to three numbers and back":
     press("Keep this color")
     assert NOW.d.phone.colors is ["#654321", "#123456"]
     PEN.open = false
+end
+
+test "the user's own brushes":
+    told("start", {opened: ""})
+    PEN.open = true
+    PEN.card = ""
+    PEN.layers = []
+    new = when(name, notes): return {
+        name: name, notes: notes, tip: "", grain: "", size: 40, strength: 90, step: 0.1, thin: 0.2, faint: 1, flow: 1, hard: 1, round: 1, turn: 0, follow: false, spin: 0, scatter: 0,
+        count: 1, rough: 0, hue: 0, color: 0, light: 0, grain_scale: 1, grain_depth: 1, blend: "source-over", size_curve: [], flow_curve: []
+    } end
+    f = told("brushes", {folder: "Inks", add: [new("Nib", []), new("Wash", ["Without wet edges"])], wrong: [{wrong: "Odd", why: "no tip"}]})
+    assert NOW.trouble is "2 brushes came in. 1 only close to the original: see why with the two sliders beside the name. Not read: Odd (no tip)."
+    assert f.pen.own.name is "Nib" and f.pen.size is 40
+    press("Wash")
+    press("tool brush")
+    f = press("Tune Wash")
+    assert "Not as in the original" in spoken(f).join("|"), spoken(f).join("|")
+    told("slide", {id: "Scatter", part: 1, first: true})
+    assert told("size").pen.own.scatter is 3
+    assert brushes.load()[1].scatter is 3
+    assert press("Share Wash").wishes[0][1].list.map(when(b): return b.name end) is ["Wash"]
+    press("Delete Wash")
+    assert length of PEN.mine is 2
+    f = press("Delete this brush for ever?")
+    assert brushes.load().map(when(b): return b.name end) is ["Nib"]
+    assert f.pen.kind is "Pen" and f.pen.own is none
+    press("Delete the folder Inks")
+    press("Delete these brushes for ever?")
+    assert PEN.mine is empty
+    PEN.open = false
+    f = told("newer", {version: "9.9.9", link: "https://github.com/TearTyr/x"})
+    if NOW.view is "intro": arrive() end
+    go("home")
+    told("size")
+    assert press("Get it").wishes is [["browse", "https://github.com/TearTyr/x"]]
+    NOW.newer = none
 end

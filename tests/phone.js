@@ -1,5 +1,5 @@
 // A stand-in for the phone: the pages in a browser, with the real program behind them.
-//   node tests/phone.js ./diary-program PICTURES    [looks or layers]   (needs Node and Playwright)
+//   node tests/phone.js ./diary-program PICTURES    [looks, layers or brushes]   (needs Node and Playwright)
 // It walks through the app as a person would, and leaves pictures of each page.
 "use strict"
 const { chromium } = require("playwright")
@@ -44,6 +44,8 @@ const server = http.createServer(async (request, answer) => {
     fs.renameSync(path.join(home, "part"), path.join(home, "saved", url.searchParams.get("name")))
     return answer.end()
   }
+  // A newer version is there only in the part about brushes, as its line takes room.
+  if (url.pathname === "/newest.json") return answer.end(JSON.stringify({ version: part === "brushes" ? "9.9.9" : "0.1.0", link: "https://github.com/TearTyr/DrawnDay-App/releases/latest" }))
   const name = url.pathname === "/" ? "/index.html" : url.pathname
   const file = name === "/kravo.js" ? path.join(root, "kravo/android/host/kravo.js")
     : name.startsWith("/saved/") ? path.join(home, name) : path.join(root, "pages", name)
@@ -67,6 +69,10 @@ function host() {
     ask: (id, text) => fetch("/ask?id=" + id, { method: "POST", body: text }).then(r => r.text()).then(line => kravo.answer(line)),
     add_piece: (name, piece, first) => now("/piece?first=" + first, piece),
     keep: name => now("/keep?name=" + name),
+    share(name, type) {
+      localStorage.shared = name + " " + type
+      return ""
+    },
     remind(id, text) {
       localStorage["reminder " + id] = text
       return ""
@@ -199,7 +205,7 @@ async function walk() {
     if (kind === "Eraser" || kind === "Smudge") return press(kind)
     // The first touch may only put the eraser away.
     while (!await shows("Airbrush")) await press(/^Brushes, now/)
-    await press(kind)
+    await press(kind === "Brush" ? "Soft brush" : kind)
   }
   const take_color = async color => {
     await press(/^Color #/)
@@ -495,6 +501,136 @@ async function walk() {
   await shot("5-lying")
   await press("Close")
   }
+  if (part === "brushes") {
+  const put = (name, buffer) => page.setInputFiles("#brushes", { name, mimeType: "application/octet-stream", buffer })
+  const stroke = async (x, y, dx, dy) => {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx, y + dy, { steps: 12 })
+    await page.mouse.up()
+  }
+  // How much of the sheet differs from its paper here.
+  const ink = (x, y, w, h) => page.evaluate(([x, y, w, h]) => {
+    const c = studio.desk.firstChild, b = c.getBoundingClientRect(), s = c.width / b.width
+    const d = c.getContext("2d").getImageData((x - b.x) * s, (y - b.y) * s, w * s, h * s).data
+    let n = 0
+    for (let i = 0; i < d.length; i += 4) n += Math.abs(d[i] - 255) + Math.abs(d[i + 1] - 253) + Math.abs(d[i + 2] - 248) > 30
+    return n
+  }, [x, y, w, h])
+  // Files as Photoshop and Infinite Painter write them, as small as they can be.
+  const big = (n, size = 4) => {
+    const b = Buffer.alloc(size)
+    b.writeIntBE(n, 0, size)
+    return b
+  }
+  const wide = text => Buffer.concat([big(text.length + 1), Buffer.from(text + "\0", "utf16le").swap16()])
+  const described = (kind, all) => Buffer.concat([wide(""), big(kind.length === 4 ? 0 : kind.length), Buffer.from(kind), big(all.length), ...all.flatMap(([key, type, value]) => [big(key.length === 4 ? 0 : key.length), Buffer.from(key + type), value])])
+  const double = n => {
+    const b = Buffer.alloc(8)
+    b.writeDoubleBE(n)
+    return b
+  }
+  const percent = n => Buffer.concat([Buffer.from("#Prc"), double(n)])
+  const photoshop = () => {
+    // A bar of 4 by 2 dots, one row packed as "four times 255", the other as it is.
+    const sides = [0, 0, 2, 4].map(n => big(n)), rows = Buffer.concat([big(2, 2), big(5, 2), big(-3, 1), big(-1, 1), Buffer.from([3, 255, 0, 0, 255])])
+    const dots = Buffer.concat([big(0), big(0), big(0), ...sides, big(1), big(1), big(23 + rows.length), big(8), ...sides, big(8, 2), big(1, 1), rows])
+    const one = Buffer.concat([Buffer.from("\u0002id"), dots]), sample = Buffer.concat([big(one.length), one, Buffer.alloc((4 - one.length % 4) % 4)])
+    const tip = described("sampledBrush", [["Dmtr", "UntF", Buffer.concat([Buffer.from("#Pxl"), double(44)])], ["Spcn", "UntF", percent(30)], ["sampledData", "TEXT", wide("id")]])
+    const preset = described("brushPreset", [["Nm  ", "TEXT", wide("Bar")], ["Brsh", "Objc", tip], ["useScatter", "bool", big(1, 1)], ["Sctr", "UntF", percent(50)]])
+    const desc = Buffer.concat([big(16), described("null", [["Brsh", "VlLs", Buffer.concat([big(1), Buffer.from("Objc"), preset])]])])
+    return Buffer.concat([big(6, 2), big(2, 2), ...[["samp", sample], ["desc", desc]].flatMap(([name, b]) => [Buffer.from("8BIM" + name), big(b.length), b])])
+  }
+  const read = (name, bytes) => page.evaluate(async ([name, bytes]) => {
+    const { folder, list } = await brushes.read(new File([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], name)), b = list[0]
+    if (b.tip) {
+      const image = await createImageBitmap(b.tip), c = new OffscreenCanvas(image.width, image.height), pen = c.getContext("2d")
+      pen.drawImage(image, 0, 0)
+      b.dots = [...pen.getImageData(0, 0, image.width, image.height).data].filter((_, i) => i % 4 === 3).join(" ")
+    }
+    return { folder, ...b }
+  }, [name, bytes.toString("base64")])
+  const list = async () => JSON.parse(fs.readFileSync(path.join(home, "brushes.json"), "utf8"))
+
+  check("a newer version is told", await says("Version 9.9.9 is ready"))
+  await shot("7-newer")
+  await press("Start drawing")
+  await page.waitForTimeout(500)
+  const middle = async name => {
+    const b = await button(name).boundingBox()
+    return [b.x + b.width / 2, b.y + b.height / 2]
+  }
+  const eraser = await middle("Eraser"), brush = await middle(/^Brushes, now/)
+  // An answer that takes long, and a hand that does not wait for it.
+  await page.evaluate(() => { const ask = kravo.ask; window.quick = () => { kravo.ask = ask }; kravo.ask = async q => { const a = await ask(q); await new Promise(r => setTimeout(r, 250)); return a } })
+  for (let i = 0; i < 3; i++) {
+    const y = 180 + i * 60
+    await page.touchscreen.tap(...eraser)
+    if (i) await page.waitForTimeout(700)
+    await page.touchscreen.tap(...brush)
+    await stroke(100, y, 200, 0)
+    await page.waitForTimeout(900)
+    check(`from the eraser to the pen in a hurry, it is the pen (${i + 1})`, await ink(120, y - 10, 160, 20) > 300)
+  }
+  await page.touchscreen.tap(...eraser)
+  for (const y of [172, 180, 188]) await stroke(90, y, 220, 0)
+  await page.waitForTimeout(900)
+  check("and the eraser is the eraser", await ink(120, 170, 160, 20) < 50)
+  await page.evaluate(() => quick())
+  await press(/^Brushes, now/)
+  await still()
+
+  // A picture becomes the tip of a brush.
+  const tip = await page.evaluate(() => {
+    const c = document.createElement("canvas"), pen = c.getContext("2d")
+    c.width = c.height = 200
+    pen.fillStyle = "#fff"
+    pen.fillRect(0, 0, 200, 200)
+    pen.fillStyle = "#000"
+    pen.beginPath()
+    for (let i = 0; i < 10; i++) pen.lineTo(100 + Math.sin(i * Math.PI / 5) * (i % 2 ? 40 : 95), 100 - Math.cos(i * Math.PI / 5) * (i % 2 ? 40 : 95))
+    pen.fill()
+    return c.toDataURL().split(",")[1]
+  })
+  await put("Star.png", Buffer.from(tip, "base64"))
+  await button("Star").waitFor()
+  check("the brush is there and in the hand", await shows("Brushes, now Star"))
+  const bar = await read("bars.abr", photoshop())
+  check("a brush of Photoshop: " + JSON.stringify(bar), [bar.name, bar.size, bar.step, bar.scatter, bar.dots].join() === "Bar,44,0.3,0.5,255 255 255 255 255 0 0 255")
+  const painter_file = await page.evaluate(async () => {
+    const p = { "display-name": "Inker", "stroke-properties": { "paint-size": 10, "size-maximum": 2, "paint-opacity": 0.5, blendmode: 0 }, "head-properties": { spacing: 0.05, rotation: 1, softness: 0.25 }, "jitter-properties": { scatter: 0.2 }, "source-properties": { head: "chalk" },
+      "dynamics-properties": { "pressure - effects size": true, "pressure profile - size": [0, 1, 0.5, 0.9, 1, 0] } }
+    return btoa(String.fromCharCode(...new Uint8Array(await ora.zip([["properties.json", new TextEncoder().encode(JSON.stringify(p))]]).arrayBuffer())))
+  })
+  const inker = await read("x.prbr", Buffer.from(painter_file, "base64"))
+  check("a brush of Infinite Painter: " + JSON.stringify(inker), [inker.name, inker.size, inker.strength, inker.hard, inker.thin, inker.follow, inker.size_curve].join() === "Inker,74.8,50,0.75,0,true,0,0,0.5,0.1,1,1" && inker.notes.length === 1)
+  // What can be read from Clip Studio, and two files that are broken.
+  await put("brush.sut", fs.readFileSync(path.join(root, "tests/brush.sut")))
+  await button("Pencil").waitFor()
+  await put("broken.brushset", Buffer.from("PK\u0003\u0004 and nothing more"))
+  await page.waitForTimeout(400)
+  check("a broken file says so", await says("broken.brushset: This file is not whole"))
+  check("and changes nothing", (await list()).length === 3)
+  await shot("7-brushes")
+  await press("Folder My brushes")
+  await press("Star")
+  await stroke(90, 420, 220, 40)
+  await page.waitForTimeout(500)
+  check("it paints", await ink(80, 380, 240, 110) > 1000)
+  await shot("7-painted")
+  await press("Brushes, now Star")
+  await press("Tune Star")
+  await shot("7-tune")
+  // Out, and in again: nothing may be lost.
+  await press("Share Star")
+  for (let i = 0; i < 40 && !await page.evaluate(() => localStorage.shared); i++) await page.waitForTimeout(50)
+  check("it is given to other programs", await page.evaluate(() => localStorage.shared) === "Star.prbr application/octet-stream")
+  await put("Star.prbr", fs.readFileSync(path.join(home, "saved/Star.prbr")))
+  for (let i = 0; i < 40 && (await list()).length < 4; i++) await page.waitForTimeout(50)
+  const all = await list(), [first, last] = [all[0], all.at(-1)]
+  for (const k of ["id", "tip"]) delete first[k], delete last[k]
+  check("and comes back as it was", JSON.stringify(Object.entries(first).sort()) === JSON.stringify(Object.entries(last).sort()))
+  }
   if (part === "looks") {
   await take({})
   await take({ hue: 200 })
@@ -546,7 +682,7 @@ async function walk() {
 
 // In Kravo a name given inside a function takes the place of a function of that name in the same
 // file. It happened once, so it is looked for here.
-for (const file of ["screens.kv", "look.kv", "diary.kv", "days.kv", "kgp/ui.kv"]) {
+for (const file of ["screens.kv", "brushes.kv", "look.kv", "diary.kv", "days.kv", "kgp/ui.kv"]) {
   const text = fs.readFileSync(path.join(root, file), "utf8"), names = [...text.matchAll(/^to (\w+)\(/gm)].map(m => m[1])
   for (const name of names) if (new RegExp(`^ +(${name} = |for each ${name}(,| in | from ))`, "m").test(text)) check(`${file}: ${name} is a function and something else`, false)
 }

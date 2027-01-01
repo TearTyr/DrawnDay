@@ -4,8 +4,10 @@
 use "./kravo/android/app.kv"
 use "./diary.kv"
 use "./screens.kv"
+use "./brushes.kv" as brushes
 
 app.serve(when(q):
     if q.what is "screen": return screens.answer(q) end
+    if q.what is "clip": return brushes.read_clip() end
     return diary.answer(q)
 end)

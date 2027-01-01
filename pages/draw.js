@@ -16,7 +16,10 @@ const studio = (() => {
     // These work on the layer itself; the others lie over it until the stroke ends.
     Eraser: { step: 0.1, thin: 0.6, direct: true },
     Smudge: { step: 0.08, thin: 1, direct: true },
+    Own: { step: 0.1, thin: 1 },
   }
+  // A brush of the user's: numbers as pages/brushes.js gives them, and the pictures of its tip and grain.
+  let own = null
   let steady = 0                 // how far the line stays behind the finger, 0 to 100
   let WIDTH = 1500, HEIGHT = 2000
   // From below to above: {id, name, pad, on, strength, blend, clip, lock}. A list and its
@@ -115,7 +118,24 @@ const studio = (() => {
     pen.globalAlpha = KINDS[kind].strength / 100
     if (l.lock) pen.globalCompositeOperation = "source-atop"
     else if (KINDS[kind].under) pen.globalCompositeOperation = "multiply"
-    copy(pen, stroke, r)
+    else if (kind === "Own") pen.globalCompositeOperation = own.blend
+    let from = stroke
+    if (drawing?.paper) {
+      // The stroke, and only where the paper lets it through.
+      const c = before.getContext("2d")
+      c.save()
+      c.beginPath()
+      c.rect(...r)
+      c.clip()
+      c.clearRect(...r)
+      copy(c, stroke, r)
+      c.globalCompositeOperation = "destination-in"
+      c.fillStyle = drawing.paper
+      c.fillRect(...r)
+      c.restore()
+      from = before
+    }
+    copy(pen, from, r)
     pen.restore()
   }
 
@@ -162,8 +182,127 @@ const studio = (() => {
     return stroke.getContext("2d").createPattern(c, "repeat")
   }
 
+  // --- brushes of the user ---
+
+  const masks = new Map()        // pictures of tips and grains, by name; the newest 40
+  function mask(name) {
+    if (!name) return null
+    if (!masks.has(name)) {
+      masks.set(name, fetch("/saved/" + name).then(r => r.ok ? r.blob() : Promise.reject(new Error("The picture of this brush is not there any more."))).then(createImageBitmap))
+      if (masks.size > 40) masks.delete(masks.keys().next().value)
+    }
+    return masks.get(name)
+  }
+  // The brush with its pictures; until they are there it paints with a round tip.
+  async function with_pictures(b) {
+    const [tip, grain] = await Promise.all([mask(b.tip), mask(b.grain)])
+    return { ...b, mask: tip, paper: grain }
+  }
+  const bend = (c, p) => {
+    if (!c.length) return p
+    if (p <= c[0]) return c[1]
+    for (let i = 2; i < c.length; i += 2) if (p <= c[i]) return c[i - 1] + (c[i + 1] - c[i - 1]) * (p - c[i - 2]) / (c[i] - c[i - 2] || 1)
+    return c.at(-1)
+  }
+
+  // The tip in its color, no larger than it is needed. When the color may change by chance,
+  // there are twelve of them to choose from.
+  function prints_of(b, size, color) {
+    const wide = b.mask ? b.mask.width / Math.max(b.mask.width, b.mask.height) : 1, high = b.mask ? b.mask.height / Math.max(b.mask.width, b.mask.height) : 1
+    const n = Math.min(512, Math.max(2, Math.ceil(size))), many = b.hue || b.color || b.light ? 12 : 1
+    return Array.from({ length: many }, () => {
+      const c = new OffscreenCanvas(Math.max(1, Math.round(n * wide)), Math.max(1, Math.round(n * high))), pen = c.getContext("2d")
+      pen.imageSmoothingQuality = "high"
+      if (b.mask) pen.drawImage(b.mask, 0, 0, c.width, c.height)
+      else if (b.hard >= 0.98) {
+        pen.arc(n / 2, n / 2, n / 2 - 0.5, 0, 7)
+        pen.fill()
+      } else {
+        const ring = pen.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2)
+        ring.addColorStop(b.hard, "#000")
+        // Soft at both ends, like a hill.
+        for (const t of [0.25, 0.5, 0.75, 1]) ring.addColorStop(b.hard + (1 - b.hard) * t, `rgb(0 0 0 / ${(1 + Math.cos(t * Math.PI)) / 2})`)
+        pen.fillStyle = ring
+        pen.fillRect(0, 0, n, n)
+      }
+      pen.globalCompositeOperation = "source-in"
+      pen.fillStyle = many > 1 ? by_chance(color, b) : color
+      pen.fillRect(0, 0, c.width, c.height)
+      return c
+    })
+  }
+  function by_chance(color, b) {
+    const [r, g, bl] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255), most = Math.max(r, g, bl), far = most - Math.min(r, g, bl), light = most - far / 2
+    const hue = !far ? 0 : most === r ? (g - bl) / far : most === g ? 2 + (bl - r) / far : 4 + (r - g) / far
+    const full = !far ? 0 : far / (1 - Math.abs(2 * light - 1)), some = amount => (Math.random() * 2 - 1) * amount * 100
+    return `hsl(${hue * 60 + some(b.hue) * 1.8} ${Math.min(100, Math.max(0, full * 100 + some(b.color)))}% ${Math.min(100, Math.max(0, light * 100 + some(b.light) / 2))}%)`
+  }
+
+  // The grain as a paper that lies under the whole sheet.
+  function paper_of(b, pen) {
+    if (!b.paper || !b.grain_depth) return null
+    const c = new OffscreenCanvas(b.paper.width, b.paper.height), p = c.getContext("2d")
+    p.fillStyle = `rgb(0 0 0 / ${1 - b.grain_depth})`
+    p.fillRect(0, 0, c.width, c.height)
+    p.globalCompositeOperation = "lighter"
+    p.globalAlpha = b.grain_depth
+    p.drawImage(b.paper, 0, 0)
+    const out = pen.createPattern(c, "repeat")
+    out.setTransform(new DOMMatrix().scale(b.grain_scale))
+    return out
+  }
+
+  // How far from its middle a print can reach.
+  const reach = (b, size) => size * (0.75 + b.scatter) + 2
+  // One print, or as many as the brush throws at once. `way` is where the line goes.
+  function print(pen, prints, b, size, x, y, pressure, way) {
+    const wide = size * (b.thin + (1 - b.thin) * bend(b.size_curve, pressure))
+    pen.globalCompositeOperation = "source-over"
+    pen.globalAlpha = b.flow * (b.faint + (1 - b.faint) * bend(b.flow_curve, pressure))
+    for (let i = 0; i < b.count; i++) {
+      const c = prints[Math.floor(Math.random() * prints.length)], s = Math.max(0.8, wide * (1 - b.rough * Math.random())) / Math.max(c.width, c.height)
+      const a = b.turn * Math.PI / 180 + (b.follow ? way : 0) + (Math.random() * 2 - 1) * b.spin * Math.PI
+      const far = b.scatter * size * Math.sqrt(Math.random()), to = Math.random() * 7, cos = Math.cos(a) * s, sin = Math.sin(a) * s
+      pen.setTransform(cos, sin, -sin * b.round, cos * b.round, x + far * Math.cos(to), y + far * Math.sin(to))
+      pen.drawImage(c, -c.width / 2, -c.height / 2)
+    }
+    pen.resetTransform()
+  }
+
+  // A stroke as this brush makes it, for the lists and for other programs.
+  async function preview(b, wide, high, color, ground) {
+    b = await with_pictures(b)
+    const c = new OffscreenCanvas(wide, high), pen = c.getContext("2d"), size = Math.min(b.size, high * 0.42 / (1 + b.scatter)), prints = prints_of(b, size, color)
+    const edge = Math.min(wide / 4, high * 0.3), at = t => [edge + (wide - 2 * edge) * t, high / 2 - Math.sin(t * 2 * Math.PI) * high * 0.2]
+    const step = Math.max(0.7, size * b.step) / (wide * 1.1)
+    for (let t = 0; t <= 1; t += step) {
+      const [x, y] = at(t), [nx, ny] = at(t + 0.01)
+      print(pen, prints, b, size, x, y, Math.sin(Math.PI * t) ** 0.6, Math.atan2(ny - y, nx - x))
+    }
+    pen.globalAlpha = 1
+    const paper = paper_of(b, pen)
+    if (paper) {
+      pen.globalCompositeOperation = "destination-in"
+      pen.fillStyle = paper
+      pen.fillRect(0, 0, wide, high)
+    }
+    if (ground) {
+      pen.globalCompositeOperation = "destination-over"
+      pen.fillStyle = ground
+      pen.fillRect(0, 0, wide, high)
+    }
+    return c
+  }
+
   function stamp(x, y, pressure) {
     const k = KINDS[kind], rubber = kind === "Eraser"
+    if (kind === "Own") {
+      const far = reach(own, k.size), box = [x - far, y - far, x + far, y + far]
+      drawing.box = with_(drawing.box, box)
+      drawing.fresh = with_(drawing.fresh, box)
+      drawing.printed = true
+      return print(stroke.getContext("2d"), drawing.prints, own, k.size, x, y, pressure, drawing.way)
+    }
     const pen = (k.direct ? held_layer().pad : stroke).getContext("2d")
     const r = Math.max(0.6, k.size / 2 * (k.thin + (1 - k.thin) * pressure))
     const box = [x - r - 2, y - r - 2, x + r + 2, y + r + 2]
@@ -220,6 +359,7 @@ const studio = (() => {
     const d = drawing
     const mid = [(d.x + x) / 2, (d.y + y) / 2]
     const far = Math.hypot(mid[0] - d.mx, mid[1] - d.my)
+    if (far > 0.5) d.way = Math.atan2(mid[1] - d.my, mid[0] - d.mx)
     const step = Math.max(0.7, KINDS[kind].size * KINDS[kind].step)
     for (let at = d.left; at < far; at += step) {
       const t = at / far, u = 1 - t
@@ -249,6 +389,23 @@ const studio = (() => {
     return under(event.clientX - room.left, event.clientY - room.top)
   }
 
+  // A stroke that began before the tool was known: its points are kept, and drawn when it is.
+  let choosing = () => null, early = null
+  function begin_when_ready(event) {
+    const answer = choosing()
+    if (!answer) return begin(event)
+    const mine = early = { id: event.pointerId, points: [event], ended: false }
+    answer.finally(() => {
+      if (early !== mine) return
+      early = null
+      if (!ready) return
+      begin(event)
+      if (!drawing) return
+      trace(mine.points.slice(1))
+      if (mine.ended) end()
+    })
+  }
+
   function begin(event) {
     const l = held_layer()
     if (!l.on) return say({ trouble: `${l.name} is hidden. Show it, or choose another one.` })
@@ -259,7 +416,13 @@ const studio = (() => {
     }
     drawing = { id: event.pointerId, x, y, p, mx: x, my: y, left: 0, box: nothing(), fresh: nothing(), fill: color, was: [event.clientX, event.clientY, event.timeStamp], end: [x, y], from_x: event.clientX, from_y: event.clientY }
     if (KINDS[kind].grain) drawing.fill = grain()
-    stamp(x, y, p)
+    if (kind === "Own") {
+      drawing.way = 0
+      drawing.prints = prints_of(own, KINDS.Own.size, color)
+      drawing.paper = paper_of(own, before.getContext("2d"))
+    }
+    // A tip that turns with the line waits until the line has a way.
+    if (kind !== "Own" || !own.follow) stamp(x, y, p)
     show_fresh()
   }
 
@@ -352,6 +515,7 @@ const studio = (() => {
     // The curve ends in the middle before the last point; this goes the rest of the way.
     go(...d.end, d.p)
     go(...d.end, d.p)
+    if (kind === "Own" && !d.printed) stamp(...d.end, d.p)
     const r = whole(d.box)
     if (r[2] > 0 && r[3] > 0) {
       const l = held_layer()
@@ -373,6 +537,7 @@ const studio = (() => {
       l.seen.now++
     }
     drawing = null
+    if (next_pen) take(next_pen)
     show_soon(d.box)
     said()
   }
@@ -380,6 +545,7 @@ const studio = (() => {
   // A second finger came: it was no stroke.
   function forget() {
     clearTimeout(hold_still)
+    early = null
     if (!drawing) return
     const { box } = drawing, r = whole(box)
     drawing = null
@@ -390,6 +556,7 @@ const studio = (() => {
       pen.clearRect(...r)
       copy(pen, before, r)
     } else stroke.getContext("2d").clearRect(...r)
+    if (next_pen) take(next_pen)
     show_soon(box)
   }
 
@@ -434,7 +601,7 @@ const studio = (() => {
       dropping = false
       return pick_color(event)
     }
-    begin(event)
+    begin_when_ready(event)
     if (event.pointerType === "touch") hold_still = setTimeout(() => {
       forget()
       pick_color(event)
@@ -453,11 +620,18 @@ const studio = (() => {
       hold(held.on, now.x, now.y)
       return
     }
+    if (early?.id === event.pointerId) {
+      if (Math.hypot(event.clientX - early.points[0].clientX, event.clientY - early.points[0].clientY) > 8) clearTimeout(hold_still)
+      return early.points.push(...event.getCoalescedEvents?.() ?? [event])
+    }
     if (!drawing || drawing.id !== event.pointerId) return
     if (Math.hypot(event.clientX - drawing.from_x, event.clientY - drawing.from_y) > 8) clearTimeout(hold_still)
+    trace(event.getCoalescedEvents?.() ?? [event])
+  }
+  function trace(events) {
     // The line hangs on a rope behind the finger, so a hand that shakes does not show.
     const rope = steady * 0.6 / view.s
-    for (const e of event.getCoalescedEvents?.() ?? [event]) {
+    for (const e of events) {
       const [x, y] = drawing.end = point(e), far = Math.hypot(x - drawing.x, y - drawing.y)
       if (far > rope) go(x - (x - drawing.x) / far * rope, y - (y - drawing.y) / far * rope, pressure(e))
     }
@@ -473,6 +647,7 @@ const studio = (() => {
       if (event.type === "pointerup" && event.timeStamp < taps.until) taps.many === 2 ? undo() : redo()
       taps = null
     }
+    if (early?.id === event.pointerId) early.ended = true
     if (drawing?.id === event.pointerId) end()
   }
 
@@ -590,7 +765,30 @@ const studio = (() => {
     said()
   }
 
+  // Which pen is in the hand.
+  let next_pen = null
+  function take(pen) {
+    // A stroke ends with the tool that it began with.
+    if (drawing) {
+      next_pen = pen
+      return
+    }
+    next_pen = null;
+    ({ kind, color, steady } = pen)
+    if (pen.own) {
+      kind = "Own"
+      KINDS.Own.step = pen.own.step
+      const same = own && own.tip === pen.own.tip && own.grain === pen.own.grain
+      own = { ...pen.own, mask: same ? own.mask : null, paper: same ? own.paper : null }
+      const mine = own
+      if (!same) with_pictures(own).then(b => { if (own.tip === mine.tip && own.grain === mine.grain) own = { ...own, mask: b.mask, paper: b.paper } }).catch(error => say({ trouble: error.message }))
+    }
+    KINDS[kind].size = pen.size
+    KINDS[kind].strength = pen.strength
+  }
+
   function close() {
+    next_pen = early = null
     opened = ready = false
     drawing = null
     clearTimeout(idle)
@@ -606,10 +804,15 @@ const studio = (() => {
       room = box
       if (!same || !view) fit()
     },
-    fit, mirror,
+    fit, mirror, preview, take, wait_for: f => { choosing = f },
     dropper: () => { dropping = true },
     // A small picture of a layer, for the list of them.
     small: src => {
+      // "brush NUMBERS": how it paints, in the colors that stand before its numbers.
+      if (src.startsWith("brush ")) {
+        const [, color, ground, numbers] = src.match(/^brush (\S+) (\S+) (.*)$/s)
+        return preview(JSON.parse(numbers), 256, 72, color, ground).then(c => c.transferToImageBitmap())
+      }
       const l = src.startsWith("layer ") && layers?.find(l => src.startsWith(`layer ${l.id} `))
       if (!l) return null
       const s = 96 / Math.max(WIDTH, HEIGHT), c = new OffscreenCanvas(Math.ceil(WIDTH * s), Math.ceil(HEIGHT * s)), pen = c.getContext("2d")
@@ -618,12 +821,6 @@ const studio = (() => {
       pen.imageSmoothingQuality = "high"
       pen.drawImage(l.pad, 0, 0, c.width, c.height)
       return c.transferToImageBitmap()
-    },
-    // Which pen is in the hand.
-    take: pen => {
-      ({ kind, color, steady } = pen)
-      KINDS[kind].size = pen.size
-      KINDS[kind].strength = pen.strength
     },
     stop: async () => {
       const draft = await keep_draft()

@@ -15,7 +15,7 @@ const ora = (() => {
   }
 
   // PNG is packed already, so the files only stand one after another.
-  function zip(files) {
+  function zip(files, type = "image/openraster") {
     const parts = [], list = []
     let at = 0, listed = 0
     for (const [name, bytes] of files) {
@@ -40,21 +40,32 @@ const ora = (() => {
     end.setUint16(6, files.length, true)
     end.setUint32(8, listed, true)
     end.setUint32(12, at, true)
-    return new Blob([...parts, ...list, "PK\x05\x06", end], { type: "image/openraster" })
+    return new Blob([...parts, ...list, "PK\x05\x06", end], { type })
   }
 
-  async function unzip(blob) {
+  // `most`: how many bytes may come out of it, as a small file can hold very much of nothing.
+  async function unzip(blob, most = 2e9) {
     const data = new DataView(await blob.arrayBuffer()), files = new Map()
+    async function unpacked(packed) {
+      const parts = []
+      for await (const part of packed.stream().pipeThrough(new DecompressionStream("deflate-raw"))) {
+        if ((most -= part.length) < 0) throw new Error("There is too much in this file")
+        parts.push(part)
+      }
+      return new Blob(parts)
+    }
     let end = data.byteLength - 22
     while (end >= 0 && data.getUint32(end, true) !== 0x06054b50) end--
-    if (end < 0) throw new Error("This is no whole .ora file")
-    let at = data.getUint32(end + 16, true)
+    if (end < 0) throw new Error("This file is not whole")
+    // Some programs write something before the first file; the places count from there.
+    const shift = Math.max(0, end - data.getUint32(end + 12, true) - data.getUint32(end + 16, true))
+    let at = data.getUint32(end + 16, true) + shift
     for (let n = data.getUint16(end + 10, true); n > 0; n--) {
-      const way = data.getUint16(at + 10, true), size = data.getUint32(at + 20, true), letters = data.getUint16(at + 28, true), from = data.getUint32(at + 42, true)
+      const way = data.getUint16(at + 10, true), size = data.getUint32(at + 20, true), letters = data.getUint16(at + 28, true), from = data.getUint32(at + 42, true) + shift
       const name = new TextDecoder().decode(new Uint8Array(data.buffer, at + 46, letters))
       const begin = from + 30 + data.getUint16(from + 26, true) + data.getUint16(from + 28, true)
       const packed = new Blob([new Uint8Array(data.buffer, begin, size)])
-      files.set(name, way === 0 ? packed : await new Response(packed.stream().pipeThrough(new DecompressionStream("deflate-raw"))).blob())
+      files.set(name, way === 0 ? packed : await unpacked(packed))
       at += 46 + letters + data.getUint16(at + 30, true) + data.getUint16(at + 32, true)
     }
     return files
@@ -87,5 +98,5 @@ const ora = (() => {
     return { wide: Number(page.getAttribute("w")), high: Number(page.getAttribute("h")), layers }
   }
 
-  return { write, read }
+  return { write, read, zip, unzip }
 })()
