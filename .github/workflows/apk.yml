@@ -11,7 +11,7 @@ permissions:
 
 env:
   # The Kravo that this app is built with. Change it on purpose, and try the app then.
-  KRAVO: 95caf7314e41b9e47bc1a954f1a1a25b0f2360d0
+  KRAVO: 48a48a80906ec87e465c024df8131a3c155cc69d
 
 jobs:
   apk:
@@ -177,3 +177,25 @@ jobs:
           name: phone
           path: screen/
           if-no-files-found: ignore
+
+  # Downloads of a run need a computer and a login; a release opens on the phone itself.
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [apk, phone]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: Drawnday
+
+      - name: Put the app where a phone can get it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release view newest > /dev/null 2>&1 || gh release create newest --target "$GITHUB_SHA" --title "Drawnday, the newest" --notes "Always the app from main."
+          gh release upload newest Drawnday.apk --clobber
