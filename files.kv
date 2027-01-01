@@ -1,0 +1,71 @@
+# The files that must not be lost: the diary and the user's brushes. Each is there twice. The
+# first is replaced as a whole, so that a phone that goes off in the middle still has the old
+# one or the new one; the second is a copy. One that cannot be read is never written over: it
+# is kept under another name.
+use sys.fs
+use json
+
+to copy_of(file): return file.replace(".json", ".copy.json") end
+
+# {all, whole}: what the file says, or else its copy, or none. `whole` is false when the file
+# itself was not there or could not be read.
+to load(file, is_good):
+    for each name in [file, copy_of(file)]:
+        if fs.exists(name):
+            try:
+                all = json.parse(fs.read(name))
+                if is_good(all): return {all: all, whole: name is file} end
+            catch e:
+                all = none
+            end
+            set_aside(name)
+        end
+    end
+    return {all: none, whole: false}
+end
+
+to keep(file, all):
+    words = json.stringify(all)
+    fs.replace(file, words)
+    fs.write(copy_of(file), words)
+end
+
+# When not even its bytes can be read, this stops with an error, and nothing is changed.
+to set_aside(name):
+    bytes = fs.read_bytes(name)
+    n = 1
+    while fs.exists(damaged(name, n)): n += 1 end
+    if bytes is not empty: fs.write_bytes(damaged(name, n), bytes) end
+    fs.remove(name)
+end
+
+to damaged(name, n): return name.replace(".json", ".damaged-{n}.json") end
+
+# --- tests ---
+
+test "a file and its copy" provide {fs}:
+    is_good = when(x): return x is a list end
+    assert load("a.json", is_good) is {all: none, whole: false}
+    keep("a.json", [1])
+    keep("a.json", [1, 2])
+    assert load("a.json", is_good) is {all: [1, 2], whole: true}
+    assert fs.read("a.copy.json") is "[1,2]"
+end
+
+test "what cannot be read is kept under another name" provide {fs}:
+    is_good = when(x): return x is a list end
+    keep("a.json", [1, 2])
+    fs.write("a.json", "[1,")
+    assert load("a.json", is_good) is {all: [1, 2], whole: false}
+    assert fs.read("a.damaged-1.json") is "[1,"
+    assert not fs.exists("a.json")
+    # Read, but not what it should be; no text at all; and an empty one, of which nothing is kept.
+    fs.write("a.json", "\{\"a\": 1\}")
+    fs.write_bytes("a.copy.json", [255, 0, 7])
+    assert load("a.json", is_good) is {all: none, whole: false}
+    assert fs.read("a.damaged-2.json") is "\{\"a\": 1\}"
+    assert fs.read_bytes("a.copy.damaged-1.json") is [255, 0, 7]
+    fs.write("a.json", "")
+    assert load("a.json", is_good) is {all: none, whole: false}
+    assert fs.list_dir(".") is ["a.copy.damaged-1.json", "a.damaged-1.json", "a.damaged-2.json"]
+end

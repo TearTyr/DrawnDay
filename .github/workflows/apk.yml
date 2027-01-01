@@ -11,7 +11,9 @@ permissions:
 
 env:
   # The Kravo that this app is built with. Change it on purpose, and try the app then.
-  KRAVO: 84224785d8be22818b6e4d83f20ec475dfee70ab
+  KRAVO: 396656d8879f078ea4470586002d4291dd71421f
+  # And the KGP that its screens are written with: layout, and the reader for brushes.
+  KGP: 2e02fb436d77abfb254eab963c0dd7aeec33d46a14eceeb5c4a1388fca52a3eb
 
 jobs:
   apk:
@@ -30,6 +32,14 @@ jobs:
           path: kravo
           persist-credentials: false
 
+      - name: Get KGP
+        uses: actions/checkout@v7
+        with:
+          repository: TearTyr/KGP
+          ref: ${{ env.KGP }}
+          path: kgp
+          persist-credentials: false
+
       - name: Build Kravo and its tool for apps
         run: |
           set -euo pipefail
@@ -38,7 +48,7 @@ jobs:
       - name: The diary counts and chooses, the look can be read, and the screens say what they should
         run: |
           set -euo pipefail
-          for f in days paper diary look kgp/ui kgp/sut; do ./kravo/kravo test --allow-fs "$f.kv"; done
+          for f in days paper files diary look kgp/ui kgp/studio/sut; do ./kravo/kravo test --allow-fs "$f.kv"; done
           # This one keeps a diary of its own.
           (cp -r *.kv kgp tests "$RUNNER_TEMP" && cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/kravo/kravo" test --allow-fs screens.kv && "$GITHUB_WORKSPACE/kravo/kravo" test --allow-fs brushes.kv)
 
@@ -152,8 +162,9 @@ jobs:
             adb shell input tap $(((left + right) / 2)) $(((top + low) / 2))
             echo "Pressed $1"
           }
+          # Looks until the words $1 are on the screen, at most $2 times.
           find_words() {
-            for i in $(seq 40); do
+            for i in $(seq "${2:-40}"); do
               sleep 3
               adb shell rm -f /data/local/tmp/screen.xml
               adb shell uiautomator dump /data/local/tmp/screen.xml > /dev/null 2>&1 || true
@@ -168,8 +179,14 @@ jobs:
           found=
           if find_words "How much each day"; then
             adb exec-out screencap -p > screen/first.png
-            tap Start
-            if find_words "0 of 1 drawing today"; then found=yes; fi
+            # A machine this slow loses a tap now and then, or "Wait" lies over the button. So it
+            # looks again and presses only what is still there; three in a row are a fault of ours.
+            for try in 1 2 3; do
+              tap Start || true
+              if find_words "0 of 1 drawing today" 12; then found=yes; break; fi
+              echo "::warning::Tap $try on Start did nothing."
+              find_words "How much each day" 3 || true
+            done
           fi
           adb exec-out screencap -p > screen/today.png
           adb logcat -d -v brief > screen/log.txt

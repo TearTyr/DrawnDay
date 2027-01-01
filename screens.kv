@@ -1740,6 +1740,11 @@ to start(q):
     NOW.hero = ""
     if NOW.d.phone.intro is NOW.today or q.opened is not empty: arrive() end
     NOW.intro_until = NOW.time + look.INTRO
+    if diary.BACK.many is not none:
+        say_trouble("The diary was damaged. {many(diary.BACK.many, "drawing")} came back from the pictures; stars, words, choices and the goal are lost.")
+        NOW.trouble_until += 9000
+        diary.BACK.many = none
+    end
 end
 
 to slide(q):

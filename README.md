@@ -18,18 +18,18 @@ newer, and allow the installation. It installs over an older version and keeps y
 
 ## How it is made
 
-It is written in [Kravo](https://github.com/TearTyr/Kravo), which also makes the APK: no Android Studio, no Gradle, no
+It is written in [Kravo](https://github.com/TearTyr/Kravo), which also makes the APK, and its screens with [KGP](https://github.com/TearTyr/KGP), Kravo's own graphics platform: no Android Studio, no Gradle, no
 libraries, no CSS. The letters are Space Grotesk, Plus Jakarta Sans and Syne (`pages/fonts/LICENSE.txt`).
 
 | File | What |
 |---|---|
 | `diary.kv` | The drawings, the goal, and who is the best |
 | `days.kv` | Days, weeks and months |
+| `files.kv` | Keeps the diary and the brushes so that they are never half written, and never writes over a file that it cannot read |
 | `paper.kv` | Finds the sheet in a photo |
 | `screens.kv` | All screens, and what happens when something is touched |
 | `brushes.kv` | The user's own brushes, and what a file of Clip Studio says |
 | `look.kv` | Colors, curves and times |
-| `kgp/` | The building blocks of a screen: the first piece of KGP, Kravo's own graphics platform |
 | `pages/` | The painter, which draws the frames on the graphics card, and what only the phone can do; `draw.js` is the sheet of the studio, `brushes.js` reads and writes the brushes of other programs, `crop.js` turns a photo flat |
 | `icon.kv` | Draws the icon |
 | `docs/STUDIO.md` | What the studio can do, and what comes next |
@@ -38,6 +38,7 @@ libraries, no CSS. The letters are Space Grotesk, Plus Jakarta Sans and Syne (`p
 
 ```bash
 git clone https://github.com/TearTyr/Kravo kravo
+git clone https://github.com/TearTyr/KGP kgp
 (cd kravo && bash scripts/build.sh && ./kravo build android/apk.kv -o apk --allow-fs --allow-run)
 ./kravo/apk key drawnday.key          # once, for ever. Keep it secret, and never commit it
 ./kravo/apk build . --key drawnday.key --kravo ./kravo/kravo -o Drawnday.apk

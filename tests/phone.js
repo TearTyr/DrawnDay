@@ -861,7 +861,7 @@ async function walk() {
 
 // In Kravo a name given inside a function takes the place of a function of that name in the same
 // file. It happened once, so it is looked for here.
-for (const file of ["screens.kv", "brushes.kv", "look.kv", "diary.kv", "days.kv", "kgp/ui.kv"]) {
+for (const file of ["screens.kv", "brushes.kv", "look.kv", "diary.kv", "files.kv", "days.kv", "kgp/ui.kv"]) {
   const text = fs.readFileSync(path.join(root, file), "utf8"), names = [...text.matchAll(/^to (\w+)\(/gm)].map(m => m[1])
   for (const name of names) if (new RegExp(`^ +(${name} = |for each ${name}(,| in | from ))`, "m").test(text)) check(`${file}: ${name} is a function and something else`, false)
 }

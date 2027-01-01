@@ -3,27 +3,17 @@
 use json
 use math
 use sys.fs
-use "./kgp/sut.kv" as sut
+use "./kgp/studio/sut.kv" as sut
+use "./files.kv" as files
 
 const FILE = "brushes.json"
-const COPY = "brushes.copy.json"
 const INSIDE = "brush-in.sut"       # a file of Clip Studio on its way in
 const MOST = 2000
 
-to load():
-    for each file in [FILE, COPY]:
-        try:
-            found = json.parse(fs.read(file))
-            if found is a list: return found end
-        catch e: continue end
-    end
-    return []
-end
+to load(): return files.load(FILE, when(x): return x is a list end).all otherwise [] end
 
-# One after the other, as the diary does it.
 to keep(all):
-    fs.write(COPY, json.stringify(all))
-    fs.write(FILE, json.stringify(all))
+    files.keep(FILE, all)
     return all
 end
 

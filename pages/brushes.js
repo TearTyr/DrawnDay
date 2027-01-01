@@ -1,7 +1,7 @@
 // Brushes of other programs, and ours for them. Whatever comes in becomes the same few numbers
 // (`PLAIN`) and at most two masks, the tip and the grain, in which only how solid each dot is counts.
 //
-//   .sut                Clip Studio Paint: read by the program (kgp/sut.kv), its settings are turned here
+//   .sut                Clip Studio Paint: read by the program (kgp/studio/sut.kv), its settings are turned here
 //   .brush .brushset    Procreate: zip files with a property list of Apple's kind
 //   .prbr .przp         Infinite Painter: zip files with JSON. We write these too, with our own numbers inside
 //   .abr                Photoshop

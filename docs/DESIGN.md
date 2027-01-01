@@ -63,7 +63,7 @@ ui.div().row().gap(12).pad(24).bg(c.raised).children([
 ]).on_press(draw_now)
 ```
 
-- **`kgp/ui.kv`** is the first piece of KGP: rows, columns, room that is shared, words that break, scrolling, what
+- **`kgp/ui.kv`** is the first piece of [KGP](https://github.com/TearTyr/KGP), at the commit that `.github/workflows/apk.yml` names: rows, columns, room that is shared, words that break, scrolling, what
   can be pressed. It knows nothing of Android, of a browser or of this app.
 - **The frame** is all that crosses the border: boxes, letters, pictures, lines, and groups that move.
 - **The painter** draws equal pieces with one shader, letters from an atlas, and moves things by itself, so the

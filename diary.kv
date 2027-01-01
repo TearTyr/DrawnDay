@@ -8,9 +8,9 @@ use json
 use math
 use "./days.kv"
 use "./paper.kv"
+use "./files.kv" as files
 
 const FILE = "diary.json"
-const COPY = "diary.copy.json"
 const KINDS = ["day", "week", "month", "pair", "half"]
 const WAYS = ["photo", "file", "drawn"]
 
@@ -28,13 +28,13 @@ to empty_diary():
     }
 end
 
-to load():
-    found = {}
-    for each file in [FILE, COPY]:
-        if found is empty and fs.exists(file):
-            try: found = json.parse(fs.read(file)) catch e: found = {} end
-        end
-    end
+# How many drawings came back after the diary was lost, for the screens to tell, once.
+const BACK = {many: none}
+
+# `new` is a picture that is about to come in by itself.
+to load(new = ""):
+    read = files.load(FILE, when(x): return x is a map and x.get("drawings") is a list end)
+    found = read.all otherwise {}
     # What an older version did not have yet.
     all = empty_diary()
     forget_known()
@@ -46,13 +46,58 @@ to load():
         end
     end
     if not all.goal.has("days"): all.goal["days"] = 0 end
+    if not read.whole:
+        many = bring_back(all, new)
+        if read.all is none: all.phone.draft = newest_draft() end
+        lost = read.all is none and (many > 0 or all.phone.draft is not empty)
+        if lost: BACK.many = many end
+        if lost or read.all is not none: keep(all) end
+    end
     return all
 end
 
-# Two files, one after the other: a phone that goes off in the middle leaves one of them whole.
-to keep(all):
-    fs.write(COPY, json.stringify(all))
-    fs.write(FILE, json.stringify(all))
+to keep(all): files.keep(FILE, all) end
+
+# When the diary was lost, the pictures are still there, and their names say the day:
+# 2027-01-31-1801234567890.jpg. Puts those on their days that the diary does not know. How many.
+to bring_back(all, new):
+    if not fs.is_dir("saved"): return 0 end
+    known = {}
+    known[new] = true
+    for each d in all.drawings: known[d.name] = true end
+    names = fs.list_dir("saved")
+    there = {}
+    for each name in names: there[name] = true end
+    many = 0
+    for each name in names:
+        day = day_named(name)
+        if day is not none and not known.has(name):
+            way = "photo"
+            if there.has(layers_of(name)): way = "drawn" end
+            all.drawings.add({name: name, day: day, way: way, words: ""})
+            many += 1
+        end
+    end
+    forget_known()
+    return many
+end
+
+# The names of drafts grow with the time.
+to newest_draft():
+    if not fs.is_dir("saved"): return "" end
+    drafts = fs.list_dir("saved").filter(when(n): return n.starts_with("draft") and n.ends_with(".png") end)
+    if drafts is empty: return "" end
+    return last of drafts
+end
+
+# The day that the name of a picture begins with, or none.
+to day_named(name):
+    if not name.ends_with(".jpg") or length of name < 12 or name[10] is not "-": return none end
+    try: day = days.from_text(name.slice(0, 10)) catch e: return none end
+    d = days.date(day)
+    # A day that there is: not the 31st of February.
+    if [d.year, d.month, d.day] is not name.slice(0, 10).split("-").map(num): return none end
+    return day
 end
 
 # --- who competes ---
@@ -360,7 +405,9 @@ end
 to answer(q):
     # These keep nothing.
     if q.what is "paper": return paper.find(q.width, q.height, q.light) end
-    all = load()
+    new = ""
+    if q.what is "add": new = q.name end
+    all = load(new)
     today = days.from_text(q.today)
     if q.what is "week": return week_page(all, q.number) end
     if q.what is "month": return month_page(all, q.number) end
@@ -478,4 +525,42 @@ test "the questions of the page" provide {fs}:
     why = ""
     try: answer({what: "fly", today: "2027-01-02"}) catch e: why = e end
     assert why.contains("nobody knows how to fly")
+end
+
+test "the day in the name of a picture":
+    assert day_named("2027-01-31-1801234567890.jpg") is days.from_text("2027-01-31")
+    for each name in ["a.jpg", "2027-01-31.jpg", "2027-02-31-1.jpg", "2027-01-31-1.ora", "draft-1801234567890.png", "tip-00ff00ff00ff00ff.png", "abcd-ef-gh-1.jpg"]:
+        assert day_named(name) is none
+    end
+end
+
+test "a diary that nobody can read loses no drawing" provide {fs}:
+    BACK.many = none
+    fs.mkdir("saved")
+    for each name in ["2027-01-01-1801000000000.jpg", "2027-01-01-1801000000000.ora", "2027-01-02-1801100000000.jpg", "draft-1801100000001.png", "draft-1801200000000.png", "tip-00ff.png"]: fs.write("saved/{name}", "x") end
+    # A phone that is new, or one whose diary is whole, tells nothing.
+    fs.write("diary.json", json.stringify(empty_diary()))
+    assert answer({what: "state", today: "2027-01-02"}).names is [] and BACK.many is none
+    fs.write("diary.json", "\{\"goal\": ")
+    fs.write("diary.copy.json", "")
+    s = answer({what: "rate", today: "2027-01-02", name: "2027-01-02-1801100000000.jpg", stars: 5})
+    assert s.names is ["2027-01-02-1801100000000.jpg"] and s.row is 2 and BACK.many is 2
+    assert s.drawings["2027-01-01-1801000000000.jpg"].way is "drawn" and s.drawings["2027-01-02-1801100000000.jpg"].way is "photo"
+    assert s.phone.draft is "draft-1801200000000.png"
+    assert fs.read("diary.damaged-1.json") is "\{\"goal\": "
+    # It stays, and nothing comes twice.
+    BACK.many = none
+    s = answer({what: "state", today: "2027-01-02"})
+    assert length of s.drawings is 2 and s.drawings["2027-01-02-1801100000000.jpg"].stars is 5 and BACK.many is none
+end
+
+test "a drawing that only the first file knew comes back from its picture" provide {fs}:
+    fs.mkdir("saved")
+    fs.write("saved/2027-01-01-1801000000000.jpg", "x")
+    answer({what: "add", today: "2027-01-01", name: "2027-01-01-1801000000000.jpg", way: "file"})
+    answer({what: "words", today: "2027-01-01", name: "2027-01-01-1801000000000.jpg", words: "a cat"})
+    fs.write("saved/2027-01-02-1801100000000.jpg", "x")
+    fs.write("diary.json", "")
+    s = answer({what: "state", today: "2027-01-02"})
+    assert s.drawings["2027-01-01-1801000000000.jpg"].words is "a cat" and s.names is ["2027-01-02-1801100000000.jpg"]
 end
