@@ -45,6 +45,8 @@ for app in app.drawnday app.drawnday.next; do
   done
   sleep 12
   memory=$(memory_of $app)
+  # What was counted, to see that nothing is missing.
+  for p in $(running $app); do adb shell "echo counted $app: \$(ps -o NAME= -p $p) \$(grep ^Pss: /proc/$p/smaps_rollup)" | tr -d '\r' >&2; done
   before=$(worked $app); sleep 20; after=$(worked $app)
   adb exec-out screencap -p > "screen/cost-$app.png"
   file=next.apk; [ $app = app.drawnday ] && file=$1
