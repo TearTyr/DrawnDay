@@ -6,7 +6,6 @@
 use sys.fs
 use json
 use "./days.kv"
-use "./ideas.kv"
 use "./paper.kv"
 
 const FILE = "diary.json"
@@ -223,7 +222,6 @@ to state(all, today):
     return {
         today: today,
         title: days.day_title(today),
-        idea: ideas.idea(today),
         goal: all.goal,
         reminder: all.reminder,
         done: done_on(all, today),

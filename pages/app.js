@@ -115,7 +115,6 @@ const many = (n, one, more) => `${n} ${n === 1 ? one : more}`
 function show_today() {
   $("day").textContent = now.title
   $("row").textContent = now.row > 1 ? now.row + " days in a row" : ""
-  $("idea").textContent = now.idea
   const { kind, many: goal } = now.goal
   $("progress").textContent = now.done >= goal
     ? `Done for today: ${kind === "minutes" ? many(now.done, "minute", "minutes") : many(now.done, "drawing", "drawings")}.`
@@ -286,14 +285,14 @@ $("time").onchange = () => {
 
 // Who has drawn enough today is not reminded before tomorrow.
 function remind() {
-  const r = now.reminder
+  const r = now.reminder, words = "Your sheet for today is still empty."
   const tomorrow = new Date()
   tomorrow.setHours(24, 0, 0, 0)
-  const wanted = JSON.stringify([r, now.done >= now.goal.many ? tomorrow.getTime() : 0])
+  const wanted = JSON.stringify([r, now.done >= now.goal.many ? tomorrow.getTime() : 0, words])
   if (wanted === localStorage.reminded) return
   if (r.on) {
     const from = JSON.parse(wanted)[1]
-    kravo.remind("draw", { title: "Time to draw", words: "An idea for today waits in the app.", hour: r.hour, minute: r.minute, days: r.days, from })
+    kravo.remind("draw", { title: "Time to draw", words, hour: r.hour, minute: r.minute, days: r.days, from })
     kravo.remind("best", { title: "Choose your best", words: "Last week's drawings are waiting.", hour: r.hour, minute: r.minute, days: "0100000" })
   } else {
     kravo.forget("draw")
@@ -303,7 +302,7 @@ function remind() {
 }
 
 $("try").onclick = safely(async () => {
-  const send = () => kravo.remind("try", { title: "Time to draw", words: now.idea, at: Date.now() + 1000 })
+  const send = () => kravo.remind("try", { title: "Time to draw", words: "So a reminder looks.", at: Date.now() + 1000 })
   const allowed = kravo.may_notify()
   send()
   if (allowed) return

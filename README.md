@@ -2,7 +2,7 @@
 
 Draw something every day. Drawnday reminds you, keeps what you drew, and helps you find your best.
 
-- **Each day:** a reminder at your hour, an idea if you need one, and a goal: so many drawings, or so many minutes.
+- **Each day:** a reminder at your hour, and a goal: so many drawings, or so many minutes.
 - **On paper or on the screen:** take a photo, choose a file, or draw in the app with pencil, pen, marker and brush, on two layers, with the pressure of a pen.
 - **The sheet is cut out for you:** the app finds the paper on the table, turns it flat and takes the shadows away. You can move the corners.
 - **Your best:** choose the best of a day, then of the week from a collage of all its drawings, then of the month, of two months and of half a year. There the best one so far competes again.
@@ -22,7 +22,7 @@ libraries.
 | File | What |
 |---|---|
 | `diary.kv` | The drawings, the goal, and who is the best |
-| `days.kv`, `ideas.kv` | Days, weeks and months; something to draw |
+| `days.kv` | Days, weeks and months |
 | `paper.kv` | Finds the sheet in a photo |
 | `pages/` | What you see; `draw.js` is the drawing tool, `crop.js` turns the sheet flat |
 | `icon.kv` | Draws the icon |

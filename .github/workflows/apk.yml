@@ -38,7 +38,7 @@ jobs:
       - name: The diary counts and chooses as it should, and finds paper
         run: |
           set -euo pipefail
-          for f in days ideas paper diary; do ./kravo/kravo test --allow-fs "$f.kv"; done
+          for f in days paper diary; do ./kravo/kravo test --allow-fs "$f.kv"; done
 
       - name: Walk through the app as a person would
         run: |
@@ -125,7 +125,7 @@ jobs:
           adb install Drawnday.apk
           adb logcat -c
           adb shell am start -W -n app.drawnday/kravo.Screen
-          # What the page shows came from the Kravo program: the idea of the day and the goal.
+          # What the page shows came from the Kravo program: the day and the goal.
           found=
           for i in $(seq 40); do
             sleep 3

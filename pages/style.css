@@ -10,7 +10,7 @@
 html { -webkit-text-size-adjust: none; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.45 system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-h1, h2, .idea p { font-family: "Coming Soon", casual, "Segoe Print", cursive; font-weight: 400; margin: 0; text-wrap: balance; }
+h1, h2 { font-family: "Coming Soon", casual, "Segoe Print", cursive; font-weight: 400; margin: 0; text-wrap: balance; }
 h1 { font-size: 1.7rem; line-height: 1.2; }
 h2 { font-size: 1.05rem; color: var(--quiet); }
 p { margin: 0; }
@@ -36,8 +36,6 @@ nav { position: fixed; inset: auto 0 0; display: flex; background: var(--sheet);
 nav button { flex: 1; border: 0; border-radius: 0; background: none; min-height: 60px; padding: 0; color: var(--quiet); }
 nav button[aria-current] { color: var(--red); font-weight: 600; box-shadow: inset 0 3px var(--red); }
 
-.idea { border-left: 4px solid var(--red); padding: 2px 0 2px 16px; }
-.idea p { font-size: 1.3rem; }
 #bar { height: 10px; border: 1.5px solid var(--ink); border-radius: 9px; margin: 8px 0 18px; overflow: hidden; }
 #bar i { display: block; height: 100%; width: 0; background: var(--red); }
 .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
