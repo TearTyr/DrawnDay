@@ -142,7 +142,8 @@ jobs:
             echo "The first page did not come"
             exit 1
           fi
-          if grep -E "FATAL EXCEPTION|Uncaught" screen/log.txt; then exit 1; fi
+          # Errors of this app and its page; Android has some of its own in the log.
+          if grep -E 'AndroidRuntime.*Process: app\.drawnday|CONSOLE.*Uncaught' screen/log.txt; then exit 1; fi
 
       - name: Keep the pictures of the phone
         if: always()
