@@ -39,7 +39,7 @@ adb shell pm grant $app android.permission.POST_NOTIFICATIONS || true
 fail() {
   adb exec-out screencap -p > screen/failed.png || true
   echo "$1"
-  adb logcat -d -v brief | grep -E "AndroidRuntime|kravo" | cut -c1-300 | tail -40 || true
+  adb logcat -d -v brief | grep -E "E/AndroidRuntime|[EW]/kravo" | cut -c1-300 | tail -40 || true
   exit 1
 }
 # Waits until at least $4 parts of 1000 of the screen have the color $1 $2 $3, and keeps the picture as $5.

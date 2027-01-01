@@ -10,23 +10,44 @@ adb shell am start -W -n app.drawnday/kravo.Screen > /dev/null; sleep 8; adb she
 owner=$(adb shell stat -c %u:%g $old | tr -d '\r')
 adb shell "rm -rf $old/saved; cp -r $new/saved $new/diary.json $old/; chown -R $owner $old; restorecon -R $old"
 
-# The processes of an app; a page has one more that draws it.
-running() { adb shell ps -A -o PID,NAME | tr -d '\r' | awk -v a="$1" '$2 == a || (a == "app.drawnday" && $2 ~ /webview.*sandboxed/) {print $1}'; }
+# The processes of an app with its Kravo program; a page has one more that draws it.
+running() {
+  local user=$(adb shell stat -c %U "/data/data/$1" | tr -d '\r')
+  adb shell ps -A -o PID,USER,NAME | tr -d '\r' | awk -v u="$user" -v a="$1" '$2 == u || (a == "app.drawnday" && $3 ~ /webview.*sandboxed/) {print $1}'
+}
+memory_of() { local sum=0 p; for p in $(running "$1"); do sum=$((sum + $(adb shell cat /proc/"$p"/smaps_rollup | awk '/^Pss:/ {print $2}'))); done; echo $((sum / 1024)); }
 worked() { local sum=0 p; for p in $(running "$1"); do sum=$((sum + $(adb shell cat /proc/"$p"/stat | sed 's/.*) //' | awk '{print $12 + $13}'))); done; echo $sum; }
-echo "| | start, ms (five times) | memory, MB | work in 20 still seconds, ms | size of the APK, KB |"
+# How many thousandths of a second until the green drawing of the diary is on the screen.
+until_seen() {
+  local begun=$(date +%s%3N)
+  adb shell am start -n "$1/kravo.Screen" > /dev/null
+  for _ in $(seq 100); do
+    adb exec-out screencap > screen/now.raw
+    if python3 - <<'PY'
+import struct, sys
+data = open("screen/now.raw", "rb").read()
+wide, high = struct.unpack("<2I", data[:8])
+green = sum(data[16 + 4 * i:19 + 4 * i] == b"\x14\xb4\x5a" or all(abs(a - b) < 9 for a, b in zip(data[16 + 4 * i:19 + 4 * i], (20, 180, 90))) for i in range(0, wide * high, 997))
+sys.exit(green * 997 < wide * high * 0.1)
+PY
+    then echo $(($(date +%s%3N) - begun)); return 0; fi
+  done
+  echo never
+}
+echo "| | until the drawing is seen, ms (five times) | memory, MB | work in 20 still seconds, ms | size of the APK, KB |"
 echo "|---|---|---|---|---|"
 for app in app.drawnday app.drawnday.next; do
   starts=
   for _ in 1 2 3 4 5; do
     adb shell am force-stop $app; sleep 1
-    starts="$starts $(adb shell am start -W -n $app/kravo.Screen | tr -d '\r' | awk '/TotalTime/ {print $2}')"
+    starts="$starts $(until_seen $app)"
   done
   sleep 12
-  memory=0
-  for p in $(running $app); do memory=$((memory + $(adb shell dumpsys meminfo "$p" | tr -d '\r' | awk '/TOTAL PSS:/ {print $3; exit}'))); done
+  memory=$(memory_of $app)
   before=$(worked $app); sleep 20; after=$(worked $app)
   adb exec-out screencap -p > "screen/cost-$app.png"
   file=next.apk; [ $app = app.drawnday ] && file=$1
-  echo "| $app |$starts | $((memory / 1024)) | $(((after - before) * 10)) | $(($(stat -c %s "$file") / 1024)) |"
+  echo "| $app |$starts | $memory | $(((after - before) * 10)) | $(($(stat -c %s "$file") / 1024)) |"
   adb shell am force-stop $app
 done
+rm -f screen/now.raw
