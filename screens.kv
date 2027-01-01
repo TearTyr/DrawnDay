@@ -950,15 +950,16 @@ to busy_page():
     wide = inner_width()
     return over_page("busy", [
         ui.div().grow().pad(SIDE).gap(22).justify("middle").children([
-            loud("{math.round(part * 100)}%", 110),
-            ui.div().height(12).bg(NOW.c.line).cut().children([ui.div().absolute(0, 0).width(math.max(2, wide * part)).height(12).cut().bg(NOW.c.ink)]),
+            loud(ui.pick(NOW.over.count is none, "{math.round(part * 100)}%", "{NOW.over.count}"), 110),
+            ui.pick(NOW.airy, measure(part, "busy"), ui.div().height(12).bg(NOW.c.line).cut().children([ui.div().absolute(0, 0).width(math.max(2, wide * part)).height(12).cut().bg(NOW.c.ink)])),
             title(NOW.over.words), quiet("Keep the app open until this is done.")
         ])
     ])
 end
 
 to busy(q):
-    NOW.over = {kind: "busy", words: q.words, part: q.part}
+    # `count` instead of `part` when nobody knows yet how much it will be.
+    NOW.over = {kind: "busy", words: q.words, part: q.get("part", 0), count: q.get("count", none)}
 end
 
 to not_busy():

@@ -111,6 +111,49 @@ adb shell input tap 800 2145
 color 30 90 220 100 9-kept || fail "The picture was not kept"
 [ "$(adb shell ls $home/saved | grep -c jpg)" = 2 ] || fail "There are not two drawings"
 
+# A backup, everything gone, and the same again from the backup.
+sums() { adb shell "cd $home/saved && sha256sum *" | tr -d '\r' | sort; }
+settings() {
+  adb shell input tap 920 2210
+  sleep 2
+  for _ in 1 2 3 4; do adb shell input swipe 540 1900 540 300 250; sleep 1; done
+  sleep 2
+  adb exec-out screencap -p > "screen/$1.png"
+}
+before=$(sums)
+adb shell rm -rf "/sdcard/Download/Drawnday*"
+settings 10-settings
+adb shell input tap 270 1445
+for i in $(seq 20); do sleep 2; words; if adb shell cat $home/diary.json | grep -q '"backup":"20'; then break; fi; named "SAVE|Save|Wait" || true; done
+adb exec-out screencap -p > screen/11-backup.png
+place=$(adb shell "find /sdcard/ -name 'Drawnday*.zip' 2>/dev/null" | tr -d '\r' | head -1)
+[ -n "$place" ] || fail "There is no file of the backup"
+adb pull "$place" backup.zip > /dev/null
+python3 -I - backup.zip "$before" <<'PY'
+import hashlib, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+assert z.testzip() is None
+there = sorted("%s  %s" % (hashlib.sha256(z.read(n)).hexdigest(), n[6:]) for n in z.namelist() if n.startswith("saved/"))
+assert there == sorted(sys.argv[2].split("\n")), there
+print("The file holds every drawing, unchanged:", z.namelist())
+PY
+adb shell am force-stop $app
+adb shell "rm -rf $home/saved $home/*.json"
+echo '{"drawings":[],"phone":{"welcomed":true,"intro":"'"$day"'"}}' > empty.json
+adb push empty.json $home/diary.json > /dev/null
+adb shell "chown -R $owner $home; restorecon -R $home"
+adb shell am start -W -n $app/kravo.Screen > /dev/null
+sleep 4
+settings 12-empty
+adb shell input tap 610 1445
+file=${place##*/}
+for i in $(seq 20); do sleep 2; words; if adb shell cat $home/diary.json | grep -q lighthouse; then break; fi; named "${file//./\\.}|Show roots|Downloads|Wait" || true; done
+sleep 1
+adb exec-out screencap -p > screen/13-restored.png
+[ "$(sums)" = "$before" ] || { sums; fail "What came back is not what was there"; }
+adb shell cat $home/diary.json | grep -q lighthouse || fail "The words did not come back"
+echo "Everything came back from the backup, unchanged."
+
 if adb logcat -d -v brief | grep -E "AndroidRuntime.*Process: app\.drawnday|the surface cannot|E/kravo"; then exit 1; fi
 rm -f screen/now.raw
 echo "The diary works without a page."

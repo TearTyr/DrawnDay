@@ -1,6 +1,6 @@
 # Drawnday without a web page: the screens of ../screens.kv on KGP's own surface. What the page
 # did for them in pages/app.js happens here. Not here yet: the studio (M9 and M10 of the plan),
-# moving the corners of a photo, brush files, and the backup.
+# moving the corners of a photo, and brush files.
 #   apk build native --key KEY --kravo kravo -o next.apk
 use sys.fs
 use json
@@ -9,12 +9,14 @@ use "../kgp/ui.kv"
 use "../kgp/surface.kv"
 use "../kgp/stage.kv"
 use "../screens.kv"
+use "../backup.kv"
 
 const NOT_YET = "This is not in the new app yet. The Drawnday that you have can do it."
-const LATER = ["studio", "backup", "restore", "brush_import", "brush_share", "copy_out"]
+const LATER = ["studio", "brush_import", "brush_share"]
+const BROKEN = "This file is damaged, or no backup of Drawnday."
 const MOST = 2000                       # dots of the longer side of a photo
 
-to fresh(): return {phone: none, dark: true, begun: false, goes_back: false, photo: "", way: "photo", field: ""} end
+to fresh(): return {phone: none, dark: true, begun: false, goes_back: false, photo: "", way: "photo", field: "", kept: "", drawings: 0, back: none} end
 
 # What the screens want to know with every event.
 to told(now, event, time):
@@ -28,7 +30,7 @@ to answer(now, event, time):
     if event.do is "start":
         now.dark = event.dark
         # A turned phone, or another light: nothing begins anew.
-        if now.begun: event = {do: "size"} else: event = {do: "start", opened: now.phone.opened} end
+        if now.begun: event = {do: "size"} else: event = {do: "start", opened: now.phone.opened, version: "next"} end
         now.begun = true
     end
     if event.do is "back" and not now.goes_back: return none end
@@ -39,7 +41,9 @@ to answer(now, event, time):
         f.asks.add(["words", event.id.split(":")[0], "{event.value}", event.kind])
         return f
     end
-    return framed(now, screens.answer(told(now, event, time)), time)
+    f = framed(now, screens.answer(told(now, event, time)), time)
+    if event.has("files"): f.asks.add(["bring", event.files]) end
+    return f
 end
 
 to framed(now, f, time):
@@ -49,7 +53,6 @@ to framed(now, f, time):
             screens.PEN.open = false
             return framed(now, screens.answer(told(now, {do: "trouble", words: NOT_YET}, time)), time)
         end
-        if w[0] is "photo_keep": return framed(now, screens.answer(told(now, {do: "kept", name: keep_photo(now, time)}, time)), time) end
         for each a in wished(now, w[0], w[1], time): f.asks.add(a) end
     end
     f.wake = -1
@@ -70,6 +73,10 @@ to wished(now, name, value, time):
         "remind" -> return [["remind", value[0], json.stringify(value[1])]]
         "forget" -> return [["forget", value]]
         "photo_stop" -> fs.remove(now.photo)
+        "photo_keep" -> return [keep_photo(now, time)]
+        "copy_out" -> return [["save_as", "Drawnday {value}", ui.pick(value.ends_with(".ora"), "image/openraster", "image/jpeg"), "saved/{value}"]]
+        "backup" -> return [pack(now, time)]
+        "restore" -> return [["unpack"]]
         "try" -> return [["remind", "try", json.stringify(soon(now, value, time))]]
         default -> none
     end
@@ -83,11 +90,69 @@ end
 
 to keep_photo(now, time):
     p = surface.calendar(now.phone.said, time)
-    name = "{p.today}-{p.time}.jpg"
+    now.kept = "{p.today}-{p.time}.jpg"
     fs.mkdir("saved")
-    fs.write_bytes("saved/{name}", fs.read_bytes(now.photo))
-    fs.remove(now.photo)
-    return name
+    return ["bring", [[now.photo, "saved/{now.kept}"]]]
+end
+
+# The whole diary as one file; `backup.kv` knows what belongs into it.
+to pack(now, time):
+    all = backup.what_to_keep()
+    now.drawings = all.drawings
+    files = []
+    for each pair in all.texts:
+        fs.write("../cache/{pair[0]}", pair[1])
+        files.add([pair[0], "../cache/{pair[0]}"])
+    end
+    for each name in all.files: files.add(["saved/{name}", "saved/{name}"]) end
+    return ["pack", "Drawnday {surface.calendar(now.phone.said, time).today}.zip", files]
+end
+
+# What lies in a chosen file, [name, where it is now]: only what is missing here is moved to its place.
+to unpacked(now, all):
+    # It may have been packed anew, inside of a folder.
+    at = none
+    for each pair in all.files:
+        if at is none and (pair[0] is "diary.json" or pair[0].ends_with("/diary.json")): at = pair end
+    end
+    if at is none: return none end
+    folder = at[0].slice(0, length of at[0] - length of "diary.json")
+    now.back = {diary: fs.read(at[1]), brushes: "[]", damaged: all.damaged}
+    places = {}
+    for each pair in all.files:
+        if pair[0] is folder + "brushes.json": now.back.brushes = fs.read(pair[1]) end
+        if pair[0].starts_with(folder + "saved/"): places[pair[0].slice(length of folder + 6)] = pair[1] end
+    end
+    fs.mkdir("saved")
+    return backup.what_is_missing(places.keys(), now.back.diary).map(when(name): return [places[name], "saved/{name}"] end)
+end
+
+# An answer of Android's as an event for the screens, or none.
+to event_of(now, what, words):
+    if what is "words": return {do: "input", id: now.field, value: words} end
+    if what is "packing": return {do: "busy", words: "Writing the backup", part: num(words) / 100} end
+    if what is "unpacking": return {do: "busy", words: "Reading the backup", count: num(words)} end
+    # The user went back without choosing anything.
+    if words is empty: return none end
+    if what is "save_as": return {do: "copied"} end
+    if what is "pack": return {do: "backed_up", drawings: now.drawings} end
+    if what is "photo":
+        now.photo = words
+        return {do: "photo", way: now.way, whole: false, ink: 1, file: "../" + words}
+    end
+    if what is "unpack":
+        files = unpacked(now, json.parse(words))
+        if files is none: return {do: "trouble", words: BROKEN} end
+        return {do: "busy", words: "Bringing your drawings back", part: 1, files: files}
+    end
+    if what is "bring" and now.kept is not empty:
+        name = now.kept
+        now.kept = ""
+        if words is not "0": return {do: "trouble", words: "The photo could not be kept."} end
+        return {do: "kept", name: name}
+    end
+    if what is "bring": return {do: "restored", diary: now.back.diary, brushes: now.back.brushes, damaged: now.back.damaged + num(words)} end
+    return none
 end
 
 to begin():
@@ -109,12 +174,9 @@ to begin():
         if now.begun: app.tell({do: "tick"}, time) end
     end
     app.told = when(what, words, good):
-        if not good: app.tell({do: "trouble", words: words}, last.time)
-        else if what is "words": app.tell({do: "input", id: now.field, value: words}, last.time)
-        else if what is "photo" and words is not "":
-            now.photo = words
-            app.tell({do: "photo", way: now.way, whole: false, ink: 1, file: "../" + words}, last.time)
-        end
+        event = none
+        if not good: event = {do: "trouble", words: words} else: event = event_of(now, what, words) end
+        if event is not none: app.tell(event, last.time) end
     end
     return app
 end
