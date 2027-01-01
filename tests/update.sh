@@ -85,6 +85,8 @@ start
 until_there "2 of 5 drawings today"
 
 echo "--- the new version comes over the old one"
+# From here on the log is that of the new version: nobody can mend the old one any more.
+adb logcat -c
 adb install -r "$new"
 start
 until_there "2 of 5 drawings today"
@@ -125,5 +127,5 @@ until_there "2 drawings came back" "${file//./\\.}" "Show roots" "Downloads"
 adb exec-out screencap -p > screen/restored.png
 [ "$(sums)" = "$before" ] || { sums; fail "What came back is not what was there"; }
 adb shell cat $home/diary.json | grep -q '"A lighthouse"' || fail "The words did not come back"
-if adb logcat -d -v brief | grep -E 'AndroidRuntime.*Process: app\.drawnday|CONSOLE.*Uncaught'; then exit 1; fi
+if adb logcat -d -v brief | grep -E 'AndroidRuntime.*Process: app\.drawnday|CONSOLE.*Uncaught'; then adb logcat -d -v time | grep -E 'START u0.*drawnday|Start proc.*app.drawnday|Uncaught' | cut -c1-200; exit 1; fi
 echo "Everything came back from the backup, unchanged."

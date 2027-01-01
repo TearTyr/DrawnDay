@@ -11,7 +11,7 @@ permissions:
 
 env:
   # The Kravo that this app is built with. Change it on purpose, and try the app then.
-  KRAVO: b9b3c66c973d17607c8b8457b2bb5bd72a9ea401
+  KRAVO: acee872724e1d495a3f6e53cf2b4173e63dcf539
   # And the KGP that its screens are written with: layout, and the reader for brushes.
   KGP: 2e02fb436d77abfb254eab963c0dd7aeec33d46a14eceeb5c4a1388fca52a3eb
 
