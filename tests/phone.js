@@ -146,7 +146,8 @@ async function walk() {
 
   // The screen is one picture. What stands on it is found as a screen reader finds it, by its
   // words, and then a finger touches the place.
-  const still = () => page.waitForFunction(() => painter.still)
+  // Still also means that the program owes no answer: one may move what is about to be touched.
+  const still = () => page.waitForFunction(() => painter.still && !busy)
   const shot = async name => {
     await still()
     await page.screenshot({ path: path.join(shots, name + ".png") })
@@ -431,7 +432,11 @@ async function walk() {
   if (part === "layers") {
   await press("Start drawing")
   await page.waitForTimeout(500)
-  const dot = (x, y) => page.evaluate(([x, y]) => [...studio.desk.firstChild.getContext("2d").getImageData(x, y, 1, 1).data.slice(0, 3)].join(" "), [x, y])
+  // The sheet is drawn with the next picture of the screen, so this waits for two.
+  const dot = (x, y) => page.evaluate(async ([x, y]) => {
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+    return [...studio.desk.firstChild.getContext("2d").getImageData(x, y, 1, 1).data.slice(0, 3)].join(" ")
+  }, [x, y])
   const at = [350, 1700]
   // Lines through this point of the sheet, wherever that is on the screen now.
   const through = async (kind, color, ...ways) => {
@@ -469,7 +474,7 @@ async function walk() {
   check("the blend is kept", await shows(/^Layer 3: Multiply, cut$/))
   const three = await dot(...at)
   await press("Merge the layer")
-  check("two become one, and look the same: " + three, await shows(/^Layer 2: Normal$/) && await dot(...at) === three)
+  check("two become one, and look the same: " + three, await shows(/^Layer 2: Normal$/) && !await shows(/^Layer 3/) && await dot(...at) === three)
   await press("Undo")
   check("and are two again", await shows(/^Layer 3: Multiply, cut$/))
   await press("Close the card")

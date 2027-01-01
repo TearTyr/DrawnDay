@@ -450,8 +450,8 @@ const studio = (() => {
   }
 
   function go_back(from, to) {
+    if (drawing || !from.length) return
     const s = from.pop()
-    if (!s || drawing) return
     s.swap()
     to.push(s)
     changed = true
