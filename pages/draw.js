@@ -11,7 +11,7 @@ const studio = (() => {
     Brush: { size: 60, strength: 60, step: 0.12, soft: true, grain: false, thin: 0.35 },
     Eraser: { size: 50, strength: 100, step: 0.1, soft: false, grain: false, thin: 0.6 },
   }
-  let layers, stroke, before, view, kind = "Pen", color = "#2b2622", layer = 1, changed, opened = false, room = null, say = () => {}
+  let layers, stroke, before, view, kind = "Pen", color = "#2b2622", layer = 1, changed, opened = false, ready = false, room = null, say = () => {}
   let drawing = null, pen_seen = false
   const fingers = new Map()
   let past = [], future = []
@@ -28,32 +28,48 @@ const studio = (() => {
 
   // --- what is seen ---
 
-  function show() {
+  // A box is [left, top, right, bottom]. Only what changed is drawn again: a whole sheet for
+  // each small move is too much for a weak phone.
+  const ALL = [0, 0, WIDTH, HEIGHT], nothing = () => [WIDTH, HEIGHT, 0, 0]
+  const with_ = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]
+  // On whole points and on the sheet: [x, y, width, height].
+  function whole(b) {
+    const x = Math.max(0, Math.floor(b[0])), y = Math.max(0, Math.floor(b[1]))
+    return [x, y, Math.min(WIDTH, Math.ceil(b[2])) - x, Math.min(HEIGHT, Math.ceil(b[3])) - y]
+  }
+  const copy = (pen, from, r) => { if (r[2] > 0 && r[3] > 0) pen.drawImage(from, ...r, ...r) }
+
+  let stale = nothing()
+  function show(box = ALL) {
+    const r = whole(box)
     shown.globalAlpha = 1
     shown.globalCompositeOperation = "source-over"
     shown.fillStyle = PAPER
-    shown.fillRect(0, 0, WIDTH, HEIGHT)
+    shown.fillRect(...r)
     layers.forEach((l, i) => {
-      shown.drawImage(l, 0, 0)
-      if (drawing && i === layer && kind !== "Eraser") put(shown)
+      copy(shown, l, r)
+      if (drawing && i === layer && kind !== "Eraser") put(shown, r)
     })
   }
 
   let asked = false
-  function show_soon() {
+  function show_soon(box) {
+    stale = with_(stale, box)
     if (asked) return
     asked = true
     requestAnimationFrame(() => {
       asked = false
-      show()
+      const box = stale
+      stale = nothing()
+      if (layers) show(box)
     })
   }
 
-  function put(pen) {
+  function put(pen, r) {
     pen.save()
     pen.globalAlpha = KINDS[kind].strength / 100
     if (KINDS[kind].under) pen.globalCompositeOperation = "multiply"
-    pen.drawImage(stroke, 0, 0)
+    copy(pen, stroke, r)
     pen.restore()
   }
 
@@ -101,11 +117,15 @@ const studio = (() => {
     pen.beginPath()
     pen.arc(x, y, r, 0, 7)
     pen.fill()
-    const box = drawing.box
-    box[0] = Math.min(box[0], x - r - 2)
-    box[1] = Math.min(box[1], y - r - 2)
-    box[2] = Math.max(box[2], x + r + 2)
-    box[3] = Math.max(box[3], y + r + 2)
+    const box = [x - r - 2, y - r - 2, x + r + 2, y + r + 2]
+    drawing.box = with_(drawing.box, box)
+    drawing.fresh = with_(drawing.fresh, box)
+  }
+
+  // Shows what the last points added.
+  function show_fresh() {
+    show_soon(drawing.fresh)
+    drawing.fresh = nothing()
   }
 
   // Goes from the last point to this one in even steps, on a curve through the middles.
@@ -135,13 +155,15 @@ const studio = (() => {
 
   function begin(event) {
     const [x, y] = point(event), p = pressure(event)
-    clear(stroke)
-    clear(before)
-    before.getContext("2d").drawImage(layers[layer], 0, 0)
-    drawing = { id: event.pointerId, x, y, p, mx: x, my: y, left: 0, box: [WIDTH, HEIGHT, 0, 0], fill: color }
+    // Only the eraser changes the layer while it goes; the others lie over it until the end.
+    if (kind === "Eraser") {
+      clear(before)
+      before.getContext("2d").drawImage(layers[layer], 0, 0)
+    }
+    drawing = { id: event.pointerId, x, y, p, mx: x, my: y, left: 0, box: nothing(), fresh: nothing(), fill: color }
     if (KINDS[kind].grain) drawing.fill = grain()
     stamp(x, y, p)
-    show_soon()
+    show_fresh()
   }
 
   function end() {
@@ -149,43 +171,58 @@ const studio = (() => {
     if (!d) return
     // The curve ends in the middle before the last point; this goes the rest of the way.
     go(d.x, d.y, d.p)
-    if (kind !== "Eraser") put(layers[layer].getContext("2d"))
-    drawing = null
-    const x = Math.max(0, Math.floor(d.box[0])), y = Math.max(0, Math.floor(d.box[1]))
-    const w = Math.min(WIDTH, Math.ceil(d.box[2])) - x, h = Math.min(HEIGHT, Math.ceil(d.box[3])) - y
+    const r = whole(d.box), [x, y, w, h] = r
     if (w > 0 && h > 0) {
-      const part = c => c.getContext("2d").getImageData(x, y, w, h)
-      past.push({ layer, x, y, old: part(before), now: part(layers[layer]) })
+      // Pieces stay on the graphics card: to fetch them from there stops everything for a moment.
+      const part = c => {
+        const piece = new OffscreenCanvas(w, h)
+        piece.getContext("2d").drawImage(c, -x, -y)
+        return piece
+      }
+      const old = part(kind === "Eraser" ? before : layers[layer])
+      if (kind !== "Eraser") {
+        put(layers[layer].getContext("2d"), r)
+        stroke.getContext("2d").clearRect(...r)
+      }
+      past.push({ layer, x, y, old, now: part(layers[layer]) })
       future = []
       // About 200 MB at most.
       let size = 0
       for (let i = past.length - 1; i >= 0; i--) {
-        size += past[i].old.data.length * 2
+        size += past[i].old.width * past[i].old.height * 8
         if (size > 2e8) past = past.slice(i + 1)
         if (size > 2e8) break
       }
       changed = true
     }
-    show_soon()
+    drawing = null
+    show_soon(d.box)
     said()
   }
 
   // A second finger came: it was no stroke.
   function forget() {
     if (!drawing) return
+    const { box } = drawing, r = whole(box)
     drawing = null
-    clear(layers[layer])
-    layers[layer].getContext("2d").drawImage(before, 0, 0)
-    show_soon()
+    if (kind === "Eraser") {
+      layers[layer].getContext("2d").clearRect(...r)
+      copy(layers[layer].getContext("2d"), before, r)
+    } else stroke.getContext("2d").clearRect(...r)
+    show_soon(box)
   }
 
   function step_back(from, to, which) {
     const s = from.pop()
     if (!s) return
     to.push(s)
-    layers[s.layer].getContext("2d").putImageData(s[which], s.x, s.y)
+    const pen = layers[s.layer].getContext("2d"), { width, height } = s[which]
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = "source-over"
+    pen.clearRect(s.x, s.y, width, height)
+    pen.drawImage(s[which], s.x, s.y)
     changed = true
-    show_soon()
+    show_soon([s.x, s.y, s.x + width, s.y + height])
     said()
   }
 
@@ -198,6 +235,7 @@ const studio = (() => {
   let held = null
 
   desk.onpointerdown = event => {
+    if (!ready) return
     desk.setPointerCapture(event.pointerId)
     if (event.pointerType === "pen") pen_seen = true
     if (event.pointerType === "touch") {
@@ -224,7 +262,7 @@ const studio = (() => {
     }
     if (!drawing || drawing.id !== event.pointerId) return
     for (const e of event.getCoalescedEvents?.() ?? [event]) go(...point(e), pressure(e))
-    show_soon()
+    show_fresh()
   }
   // Android may take a finger away in the middle, for a call or its own gestures. What was
   // drawn until then stays, and "Undo" takes it back.
@@ -260,7 +298,9 @@ const studio = (() => {
     }
   })
 
-  async function open(draft) {
+  // `rest`: when the page stands still. Until then only the empty sheet is there, so that
+  // nothing heavy falls into the movement.
+  async function open(draft, rest) {
     layers = [canvas(), canvas()]
     stroke = canvas()
     before = canvas()
@@ -268,23 +308,38 @@ const studio = (() => {
     future = []
     changed = false
     opened = true
+    ready = false
+    drawing = null
+    shown.globalAlpha = 1
+    shown.globalCompositeOperation = "source-over"
+    shown.fillStyle = PAPER
+    shown.fillRect(0, 0, WIDTH, HEIGHT)
+    if (room) fit()
+    const mine = layers
+    await rest
+    if (layers !== mine) return
     if (draft) {
       const image = new Image()
       image.src = "/saved/" + draft
       try {
         await image.decode()
+        if (layers !== mine) return
         layers[0].getContext("2d").drawImage(image, 0, 0)
       } catch {
         say({ draft: "" })
       }
     }
-    if (room) fit()
+    // A canvas gets its memory when it is first used. Now, and not under the first stroke.
+    shown.drawImage(stroke, 0, 0)
+    shown.drawImage(before, 0, 0)
     show()
+    ready = true
     said()
   }
 
   function close() {
-    opened = false
+    opened = ready = false
+    drawing = null
     layers = stroke = before = null
     past = []
     future = []

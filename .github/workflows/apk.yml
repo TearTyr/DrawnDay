@@ -68,14 +68,20 @@ jobs:
             echo "::warning::There is no secret DRAWNDAY_KEY. This build has a key of its own."
             ./kravo/apk key "$key"
           fi
+          # Each build is newer than the one before it, so that a phone takes it as an update.
+          sed -i "s/^version = .*/version = \"0.1.$GITHUB_RUN_NUMBER\"/" kravo.toml
           ./kravo/apk build . --key "$key" --kravo ./kravo/kravo -o Drawnday.apk
           rm -f "$key"
 
       - name: Android's tools accept it
+        env:
+          HAS_KEY: ${{ secrets.DRAWNDAY_KEY && 'yes' }}
         run: |
           set -euo pipefail
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$tools/apksigner" verify --verbose --min-sdk-version 28 Drawnday.apk
+          "$tools/apksigner" verify --verbose --print-certs --min-sdk-version 28 Drawnday.apk | tee signed.txt
+          # With any other key, a phone that has the app refuses the update.
+          if [ -n "$HAS_KEY" ]; then grep -q 72dd43d08a7dab6202c6218c49ac9d29d7f9a168cd76c9f08272b0a309bdd7ff signed.txt; fi
           "$tools/zipalign" -c -P 16 4 Drawnday.apk
           "$tools/aapt2" dump badging Drawnday.apk
 

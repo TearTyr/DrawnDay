@@ -219,6 +219,8 @@ const painter = (() => {
         let image = await createImageBitmap(await answer.blob())
         const s = most / Math.max(image.width, image.height)
         if (s < 1) image = await createImageBitmap(image, { resizeWidth: Math.round(image.width * s), resizeHeight: Math.round(image.height * s), resizeQuality: "high" })
+        // A large picture takes the card a while: not in the middle of a movement.
+        await rest()
         if (pictures.get(key) !== mine || card !== gl) return
         mine.texture = gl.createTexture()
         mine.wide = image.width
@@ -362,6 +364,7 @@ const painter = (() => {
     if (next.groups.length > MOST_GROUPS) console.error(`${next.groups.length} groups are more than the painter can move`)
     const before = frame, keys = new Map(before?.groups.map(g => [g.key, g]))
     const now = performance.now()
+    const had = new Set(moves)
     old = null
     used++
     for (const g of next.groups) {
@@ -400,9 +403,21 @@ const painter = (() => {
     prepare()
     if (old?.over) old.ready = pieces(old.frame, parts)
     drop_old_pictures()
+    // To draw new letters takes a moment. What begins now begins after it, and loses nothing.
+    const late = performance.now() - now
+    for (const m of moves) {
+      if (had.has(m)) continue
+      m.from += late
+      m.until += late
+    }
     wake()
     settle_soon()
     return now
+  }
+
+  // When nothing moves any more.
+  async function rest() {
+    while (moves.length) await new Promise(done => setTimeout(done, Math.max(16, ...moves.map(m => m.until - performance.now()))))
   }
 
   function prepare() {
@@ -793,5 +808,5 @@ const painter = (() => {
     }
   })
 
-  return { open, take, below, listen: f => { tell = f }, covers: (x, y) => Boolean(find(x, y)), forget: src => { for (const k of [...pictures.keys()]) if (k.startsWith(src + " ")) pictures.delete(k) }, get frames() { return frames }, get still() { return Boolean(frame) && !asked && !moves.length && !fling && Number(above.dataset.still) === frames } }
+  return { open, take, rest, below, listen: f => { tell = f }, covers: (x, y) => Boolean(find(x, y)), forget: src => { for (const k of [...pictures.keys()]) if (k.startsWith(src + " ")) pictures.delete(k) }, get frames() { return frames }, get still() { return Boolean(frame) && !asked && !moves.length && !fling && Number(above.dataset.still) === frames } }
 })()
