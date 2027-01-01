@@ -8,6 +8,8 @@ use "./kgp/ui.kv"
 use "./look.kv"
 use "./diary.kv"
 use "./brushes.kv" as brushes
+use "./backup.kv"
+use "./days.kv"
 
 const SIDE = 24
 const NOW = {
@@ -734,12 +736,69 @@ to settings_page():
         rule(),
         ui.div().gap(4).children([cursor_switch(), quiet("A ring around your finger or pen in the studio, as large as the brush.")]),
         rule(),
-        quiet("Everything stays on this phone. The app uses the network for one thing only: to see whether a newer version is there. Android's own backup may keep a copy for you."),
+        safe_keeping(),
+        rule(),
+        quiet("Everything stays on this phone. The app uses the network for one thing only: to see whether a newer version is there."),
         newer_line(), quiet("Version {NOW.version}", 13)
     ]).gap(24).padding(28, SIDE, SIDE, SIDE)
 end
 
+# The backup: one file, where the user wants it.
+to safe_keeping():
+    last = "No backup yet"
+    if NOW.d.phone.backup is not empty: last = "Last backup: " + days.day_title(days.from_text(NOW.d.phone.backup)) end
+    return ui.div().gap(12).children([
+        title("Your drawings"),
+        quiet("A backup is one file with every drawing, its layers, the diary and your brushes. Keep it in the cloud or on a computer: Android's own backup stops at 25 MB."),
+        ui.div().row().gap(20).items("middle").children([
+            solid("Make a backup", when(): wish("backup") end), plain("Restore", when(): wish("restore") end)
+        ]),
+        quiet("{last}. Restoring only adds what is missing here. It removes nothing and changes nothing.", 13)
+    ])
+end
+
 # --- what lies over the pages ---
+
+# Something takes a while, and nothing else may happen meanwhile.
+to busy_page():
+    part = math.clamp(NOW.over.part, 0, 1)
+    wide = inner_width()
+    return over_page("busy", [
+        ui.div().grow().pad(SIDE).gap(22).justify("middle").children([
+            loud("{math.round(part * 100)}%", 110),
+            ui.div().height(12).bg(NOW.c.line).cut().children([ui.div().absolute(0, 0).width(math.max(2, wide * part)).height(12).cut().bg(NOW.c.ink)]),
+            title(NOW.over.words), quiet("Keep the app open until this is done.")
+        ])
+    ])
+end
+
+to busy(q):
+    NOW.over = {kind: "busy", words: q.words, part: q.part}
+end
+
+to not_busy():
+    if NOW.over is not none and NOW.over.kind is "busy": shut() end
+end
+
+to backed_up(q):
+    not_busy()
+    remember({backup: NOW.today})
+    say_trouble("The backup is written, with {many(q.drawings, "drawing")}. A phone can get lost, so keep a copy somewhere else too.")
+end
+
+to restored(q):
+    not_busy()
+    came = backup.take_in(q.diary, q.brushes)
+    change({what: "state"})
+    take_brushes(brushes.load())
+    parts = []
+    if came.drawings > 0: parts.add(many(came.drawings, "drawing")) end
+    if came.brushes > 0: parts.add(many(came.brushes, "brush").replace("brushs", "brushes")) end
+    words = "Everything in this backup is here already."
+    if parts is not empty: words = "{parts.join(" and ")} came back." end
+    if q.damaged > 0: words += " {many(q.damaged, "file")} in the backup could not be read." end
+    say_trouble(words)
+end
 
 to inner_width(): return page_wide() - 2 * SIDE end
 
@@ -786,6 +845,9 @@ to one_page():
             end
         end)
     end
+    # The picture, and for other programs also the file with its layers.
+    copies = ui.div().row().gap(20).children([plain("Save a copy", when(): wish("copy_out", name) end).grow()])
+    if again is not none: copies.children([plain("Save with layers", when(): wish("copy_out", diary.layers_of(name)) end).grow()]) end
     date = d.title.split(", ")
     number = date[1].split(" ")[0]
     if length of number is 1: number = "0" + number end
@@ -801,7 +863,7 @@ to one_page():
         ui.picture(name).contain().grow().key("large {name}").enter("grow").label(ui.pick(d.words is empty, "Drawing", d.words)),
         ui.div().height(14), band,
         ui.div().pad(SIDE).gap(10).children([stars, won, words,
-        again, ui.div().row().gap(20).items("middle").children([
+        again, copies, ui.div().row().gap(20).items("middle").children([
             plain(delete, when():
                 if NOW.sure is "delete":
                     shut()
@@ -1650,7 +1712,7 @@ to screen():
     if PEN.open:
         layers.add(studio_page())
     else if NOW.over is not none:
-        layers.add({one: one_page, round: round_page, photo: photo_page, welcome: welcome_page, sheets: sheets_page, newer: newer_page}[NOW.over.kind]())
+        layers.add({one: one_page, round: round_page, photo: photo_page, welcome: welcome_page, sheets: sheets_page, newer: newer_page, busy: busy_page}[NOW.over.kind]())
     else if NOW.view is "intro":
         layers.add(intro_page())
     else:
@@ -1728,7 +1790,11 @@ to event(q):
         "kept" -> kept(q)
         "draft" -> remember({draft: q.name})
         "studio" -> studio_says(q)
-        "trouble" -> say_trouble(q.words)
+        "trouble" -> went_wrong(q.words)
+        "busy" -> busy(q)
+        "backed_up" -> backed_up(q)
+        "restored" -> restored(q)
+        "copied" -> say_trouble("The copy is there.")
         "brushes" -> brushes_came(q)
         "newer" -> NOW.newer = {version: q.version, link: q.link, news: q.get("news", [])}
         default -> none
@@ -1783,6 +1849,7 @@ to back():
         PEN.tool = ""
     else if PEN.open:
         wish("studio_stop")
+    else if NOW.over is not none and NOW.over.kind is "busy": none
     else if NOW.over is not none and NOW.over.kind is not "welcome":
         if NOW.over.kind is "photo": wish("photo_stop") end
         shut()
@@ -1824,6 +1891,11 @@ to studio_says(q):
     if q.has("color"): take_color(q.color) end
     if q.has("draft") and q.draft is not none: remember({draft: q.draft}) end
     if q.get("closed", false): PEN.open = false end
+end
+
+to went_wrong(words):
+    not_busy()
+    say_trouble(words)
 end
 
 to say_trouble(words):
@@ -2042,4 +2114,18 @@ test "the user's own brushes":
     assert not ("Undo is faster" in spoken(told("size")))
     assert press("Get it").wishes is [["browse", "https://github.com/TearTyr/x"]]
     NOW.newer = none
+end
+
+test "while a backup is written, nothing else happens":
+    told("start", {opened: "best"})
+    f = told("busy", {words: "Writing the backup", part: 0.256})
+    assert "26%" in spoken(f) and "Writing the backup" in spoken(f)
+    f = told("back")
+    assert "26%" in spoken(f) and f.back
+    f = told("backed_up", {drawings: 3})
+    assert not ("26%" in spoken(f)) and f.says.filter(when(s): return s.name.starts_with("The backup is written, with 3 drawings.") end) is not empty
+    assert NOW.d.phone.backup is "2027-01-04"
+    told("busy", {words: "Writing the backup", part: 0.5})
+    f = told("trouble", {words: "No room"})
+    assert "No room" in spoken(f) and not ("50%" in spoken(f))
 end

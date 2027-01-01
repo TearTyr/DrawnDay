@@ -21,7 +21,7 @@ function tell(event) {
   if (event.do === "start") started = true
   if (!started) return Promise.resolve()
   const last = line.at(-1)
-  if (last && last.do === event.do && ["slide", "input", "tick", "size"].includes(event.do) && last.id === event.id) {
+  if (last && last.do === event.do && ["slide", "input", "tick", "size", "busy"].includes(event.do) && last.id === event.id) {
     if (last.first) event.first = true
     line.pop()
   }
@@ -174,6 +174,74 @@ async function share_brushes({ list, folder }) {
   await kravo.share(name, file)
 }
 
+// --- copies outside of the app ---
+
+const loaded = async name => {
+  const answer = await fetch("/saved/" + name)
+  if (!answer.ok) throw new Error(`${name} cannot be read`)
+  return answer.blob()
+}
+
+// One drawing, where the user wants it.
+async function copy_out(name) {
+  const blob = await loaded(name)
+  const types = { jpg: "image/jpeg", ora: "image/openraster" }
+  if (await kravo.save_as("Drawnday " + name, types[name.split(".").at(-1)], add => add(blob))) await tell({ do: "copied" })
+}
+
+// Says how far a long work is, but not for every picture.
+function teller(words) {
+  let last = 0
+  return async part => {
+    if (Date.now() - last < 250) return
+    last = Date.now()
+    await tell({ do: "busy", words, part })
+  }
+}
+
+async function make_backup() {
+  const { files, texts, drawings } = await kravo.ask({ what: "backup" }), d = new Date()
+  const done = await kravo.save_as(`Drawnday ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.zip`, "application/zip", async add => {
+    const say = teller("Writing the backup")
+    await say(0)
+    await backup.write([...texts.map(([name, words]) => [name, async () => new Blob([words])]), ...files.map(name => ["saved/" + name, () => loaded(name)])], add, say)
+  })
+  if (done) await tell({ do: "backed_up", drawings })
+}
+
+const backup_file = document.createElement("input")
+Object.assign(backup_file, { type: "file", hidden: true, id: "backup" })
+backup_file.onchange = async () => {
+  const file = backup_file.files[0]
+  backup_file.value = ""
+  if (!file) return
+  try {
+    const say = teller("Bringing your drawings back")
+    await say(0)
+    const all = await backup.read(file)
+    // It may have been packed anew, inside of a folder.
+    const at = [...all.keys()].find(name => /(^|\/)diary\.json$/.test(name))
+    if (at === undefined) throw backup.broken()
+    const folder = at.slice(0, -"diary.json".length)
+    const words = async name => all.has(folder + name) ? (await backup.take(file, all.get(folder + name)))?.text() : "[]"
+    const diary = await words("diary.json"), brushes = await words("brushes.json") ?? "[]"
+    if (diary === undefined) throw backup.broken()
+    const inside = folder + "saved/", names = [...all.keys()].filter(name => name.startsWith(inside)).map(name => name.slice(inside.length))
+    const missing = await kravo.ask({ what: "missing", names, diary })
+    let damaged = 0
+    for (const [i, name] of missing.entries()) {
+      const blob = await backup.take(file, all.get(inside + name))
+      if (blob) await kravo.save(name, blob)
+      else damaged++
+      await say((i + 1) / missing.length)
+    }
+    await tell({ do: "restored", diary, brushes, damaged })
+  } catch (error) {
+    trouble(error)
+  }
+}
+document.body.append(backup_file)
+
 // Asks at each start, and when the app comes back after an hour or more, whether a newer
 // version is there; without a network nothing happens.
 let looked_at = 0
@@ -192,6 +260,9 @@ async function look_for_newer() {
 const WISHES = {
   brush_import: () => brush_files.click(),
   brush_share: share_brushes,
+  backup: make_backup,
+  restore: () => backup_file.click(),
+  copy_out,
   // A link to somewhere else opens in the browser, which loads the file; Android asks before it installs.
   browse: link => { location.href = link },
   camera: chooser("photo", true),

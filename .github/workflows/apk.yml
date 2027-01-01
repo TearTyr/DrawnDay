@@ -11,7 +11,7 @@ permissions:
 
 env:
   # The Kravo that this app is built with. Change it on purpose, and try the app then.
-  KRAVO: 396656d8879f078ea4470586002d4291dd71421f
+  KRAVO: b9b3c66c973d17607c8b8457b2bb5bd72a9ea401
   # And the KGP that its screens are written with: layout, and the reader for brushes.
   KGP: 2e02fb436d77abfb254eab963c0dd7aeec33d46a14eceeb5c4a1388fca52a3eb
 
@@ -50,7 +50,7 @@ jobs:
           set -euo pipefail
           for f in days paper files diary look kgp/ui kgp/studio/sut; do ./kravo/kravo test --allow-fs "$f.kv"; done
           # This one keeps a diary of its own.
-          (cp -r *.kv kgp tests "$RUNNER_TEMP" && cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/kravo/kravo" test --allow-fs screens.kv && "$GITHUB_WORKSPACE/kravo/kravo" test --allow-fs brushes.kv)
+          (cp -r *.kv kgp tests "$RUNNER_TEMP" && cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/kravo/kravo" test --allow-fs screens.kv && "$GITHUB_WORKSPACE/kravo/kravo" test --allow-fs brushes.kv && "$GITHUB_WORKSPACE/kravo/kravo" test --allow-fs backup.kv)
 
       - name: Walk through the app as a person would
         run: |
@@ -59,12 +59,12 @@ jobs:
           # Only for this check; the app itself needs nothing from outside.
           npm install --no-save --silent playwright@1.66.1
           npx playwright install --with-deps chromium > /dev/null
-          for part in looks layers brushes tools; do node tests/phone.js ./diary pictures $part > $part.txt 2>&1 || echo "exit 1" >> $part.txt & done
+          for part in looks layers brushes tools backup; do node tests/phone.js ./diary pictures $part > $part.txt 2>&1 || echo "exit 1" >> $part.txt & done
           good=yes
           node tests/phone.js ./diary pictures || good=
           wait
-          cat looks.txt layers.txt brushes.txt tools.txt
-          [ -n "$good" ] && ! grep -q "^exit 1" looks.txt layers.txt brushes.txt tools.txt
+          cat looks.txt layers.txt brushes.txt tools.txt backup.txt
+          [ -n "$good" ] && ! grep -q "^exit 1" looks.txt layers.txt brushes.txt tools.txt backup.txt
 
       - name: Build the app
         env:
@@ -119,10 +119,14 @@ jobs:
   phone:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       IMAGE: system-images;android-37.0;default;x86_64
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@v8
         with:
           name: Drawnday
@@ -198,6 +202,21 @@ jobs:
           fi
           # Errors of this app and its page; Android has some of its own in the log.
           if grep -E 'AndroidRuntime.*Process: app\.drawnday|CONSOLE.*Uncaught' screen/log.txt; then exit 1; fi
+
+      # The version that people have now gets drawings; then this one comes over it.
+      - name: Nobody loses a drawing, by an update or without the phone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.DRAWNDAY_KEY && 'yes' }}
+        run: |
+          set -euo pipefail
+          # With a key of its own, this build cannot come over the released one.
+          old=Drawnday.apk
+          if [ -n "$HAS_KEY" ]; then
+            gh release download newest --repo "$GITHUB_REPOSITORY" --pattern Drawnday.apk --output old.apk
+            old=old.apk
+          fi
+          bash tests/update.sh "$old" Drawnday.apk
 
       - name: Keep the pictures of the phone
         if: always()

@@ -1,0 +1,293 @@
+# The backup: one zip file that the user keeps where they like, with every picture, the layers of
+# each drawing, the sheet that is not finished, the diary and the brushes. The page reads and
+# writes the file, piece by piece; what belongs into it, and what comes back, is decided here.
+#
+# Taking a backup in never removes and never changes what is here: it only adds what is missing.
+# So nobody can lose a drawing with an old one, and the same one twice does nothing.
+use sys.fs
+use json
+use math
+use "./days.kv"
+use "./diary.kv"
+use "./brushes.kv" as brushes
+
+const LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
+const DIGITS = "0123456789abcdef"
+
+# A name that can only mean a file of saved/ itself.
+to is_plain(name):
+    if name is not a text or name is empty or length of name > 100 or name[0] is ".": return false end
+    for each letter in name:
+        if letter is not in LETTERS: return false end
+    end
+    return true
+end
+
+# A file that is half written, or on its way in, is none of the user's.
+to is_kept(name): return is_plain(name) and not name.ends_with(".part") and name is not brushes.INSIDE end
+
+to saved():
+    if not fs.is_dir("saved"): return [] end
+    return fs.list_dir("saved").filter(is_kept)
+end
+
+# {files: names in saved/, texts: [name, text], drawings: how many}
+to what_to_keep():
+    all = diary.load()
+    return {
+        files: saved(),
+        texts: [["diary.json", json.stringify(all)], ["brushes.json", json.stringify(brushes.load())]],
+        drawings: length of all.drawings
+    }
+end
+
+# Which of these pictures are not here yet. Stops when the diary in the backup is none.
+to what_is_missing(names, words):
+    read_diary(words)
+    # Without a diary, load() would take the pictures that come now for what is left of an old one.
+    diary.keep(diary.load())
+    here = {}
+    for each name in saved(): here[name] = true end
+    return names.filter(when(n): return is_kept(n) and not here.has(n) end)
+end
+
+to read_diary(words):
+    try: old = json.parse(words) catch e: old = none end
+    if old is not a map or old.get("drawings") is not a list: raise "This file is no backup of Drawnday." end
+    return old
+end
+
+# The pictures are in saved/ now. Gives {drawings, brushes}: how many came back.
+to take_in(words, brush_words):
+    old = read_diary(words)
+    all = diary.load()
+    came = add_diary(all, old)
+    diary.keep(all)
+    return {drawings: came, brushes: add_brushes(brush_words)}
+end
+
+to there(name): return is_plain(name) and fs.exists("saved/{name}") end
+
+to add_diary(all, old):
+    known = {}
+    for each d in all.drawings: known[d.name] = true end
+    was_empty = all.drawings is empty
+    many = 0
+    for each d in old.drawings:
+        if is_drawing(d) and not known.has(d.name) and there(d.name):
+            known[d.name] = true
+            all.drawings.add({name: d.name, day: d.day, way: d.way, words: d.words.slice(0, 200)})
+            many += 1
+        end
+    end
+    # Their names begin with the time.
+    if many > 0: all.drawings.sort(when(d): return d.name end) end
+    stars = map_of(old, "stars")
+    for each name in stars:
+        n = stars[name]
+        if known.has(name) and not all.stars.has(name) and n is an int and n is at least 0 and n is at most 5: all.stars[name] = n end
+    end
+    chosen = map_of(old, "chosen")
+    for each time in chosen:
+        if known.has(chosen[time]) and is_time(time) and not all.chosen.has(time): all.chosen[time] = chosen[time] end
+    end
+    minutes = map_of(old, "minutes")
+    for each day in minutes:
+        n = minutes[day]
+        if is_number(day) and n is an int and n > 0: all.minutes[day] = math.max(all.minutes.get(day, 0), n) end
+    end
+    phone = map_of(old, "phone")
+    draft = phone.get("draft", "")
+    if all.phone.draft is empty and draft is not empty and there(draft): all.phone.draft = draft end
+    if all.phone.colors is empty and phone.get("colors") is a list:
+        all.phone.colors = phone.colors.filter(when(c): return is_color(c) end)
+    end
+    # A new phone takes over how it was set; one with drawings of its own stays as it is.
+    if was_empty: take_settings(all, old) end
+    diary.forget_known()
+    return many
+end
+
+to take_settings(all, old):
+    try: diary.set_goal(all, old.goal) catch e: none end
+    r = map_of(old, "reminder")
+    good = r.get("on") is in [true, false] and is_up_to(r.get("hour"), 23) and is_up_to(r.get("minute"), 59)
+    if good and r.get("days") is a text:
+        if length of r.days is 7 and r.days.replace("0", "").replace("1", "") is "": all.reminder = {on: r.on, hour: r.hour, minute: r.minute, days: r.days} end
+    end
+end
+
+to is_up_to(n, most): return n is an int and n is at least 0 and n is at most most end
+
+to map_of(old, name):
+    found = old.get(name)
+    if found is a map: return found end
+    return {}
+end
+
+to is_drawing(d):
+    if d is not a map: return false end
+    return is_plain(d.get("name")) and d.name.ends_with(".jpg") and d.get("day") is an int and d.get("way") is in diary.WAYS and d.get("words") is a text
+end
+
+to is_number(words): return words is not empty and words.replace("0", "").bytes().filter(when(b): return b < 49 or b > 57 end) is empty end
+
+# "week 2961"
+to is_time(words):
+    parts = words.split(" ")
+    return length of parts is 2 and parts[0] is in diary.KINDS and is_number(parts[1])
+end
+
+to is_color(c):
+    if c is not a text or length of c is not 7 or c[0] is not "#": return false end
+    for each letter in c.slice(1):
+        if letter is not in DIGITS: return false end
+    end
+    return true
+end
+
+# --- brushes ---
+
+# All of a brush but its number: two with the same are the same brush.
+to looks_of(b):
+    out = {}
+    names = b.keys()
+    names.sort()
+    for each name in names:
+        if name is not "id": out[name] = b[name] end
+    end
+    return json.stringify(out)
+end
+
+to is_brush(b):
+    if b is not a map: return false end
+    for each name in ["name", "folder", "tip", "grain"]:
+        if b.get(name) is not a text: return false end
+    end
+    for each name in ["size", "strength"]:
+        if b.get(name) is not an int and b.get(name) is not a float: return false end
+    end
+    for each name in [b.tip, b.grain]:
+        if name is not empty and not there(name): return false end
+    end
+    return true
+end
+
+to add_brushes(words):
+    try: old = json.parse(words) catch e: return 0 end
+    if old is not a list: return 0 end
+    all = brushes.load()
+    here = {}
+    last = 0
+    for each b in all:
+        here[looks_of(b)] = true
+        last = math.max(last, b.id)
+    end
+    many = 0
+    for each b in old:
+        if is_brush(b) and length of all < brushes.MOST:
+            looks = looks_of(b)
+            if not here.has(looks):
+                here[looks] = true
+                last += 1
+                b.id = last
+                all.add(b)
+                many += 1
+            end
+        end
+    end
+    if many > 0: brushes.keep(all) end
+    return many
+end
+
+# --- tests ---
+
+to put_away(files):
+    fs.mkdir("saved")
+    for each name in files: fs.write("saved/{name}", "picture {name}") end
+end
+
+to a_diary():
+    all = diary.empty_diary()
+    diary.forget_known()
+    one = days.from_text("2027-01-04")
+    for each n in ["2027-01-04-1.jpg", "2027-01-04-2.jpg"]: all.drawings.add({name: n, day: one, way: "drawn", words: "a house"}) end
+    all.stars["2027-01-04-1.jpg"] = 4
+    all.chosen["day {one}"] = "2027-01-04-2.jpg"
+    all.minutes["{one}"] = 12
+    all.goal = {kind: "minutes", many: 25, days: 3}
+    all.reminder = {on: true, hour: 7, minute: 30, days: "0111110"}
+    all.phone.draft = "draft-5.png"
+    return all
+end
+
+const ALL = ["2027-01-04-1.jpg", "2027-01-04-1.ora", "2027-01-04-2.jpg", "draft-5.ora", "draft-5.png", "tip-a.png"]
+const A_BRUSH = {id: 3, name: "Chalk", folder: "Mine", tip: "tip-a.png", grain: "", size: 20, strength: 80, notes: []}
+
+test "a backup has every file but those on their way in" provide {fs}:
+    put_away(ALL)
+    put_away(["brush-in.sut", "x.jpg.part"])
+    diary.keep(a_diary())
+    brushes.keep([A_BRUSH])
+    kept = what_to_keep()
+    assert kept.files is ALL
+    assert kept.drawings is 2
+    assert json.parse(kept.texts[0][1]).drawings is a_diary().drawings
+    assert json.parse(kept.texts[1][1]) is [A_BRUSH]
+end
+
+test "on a new phone everything is as it was" provide {fs}:
+    words = json.stringify(a_diary())
+    assert what_is_missing(ALL, words) is ALL
+    put_away(ALL)
+    assert take_in(words, json.stringify([A_BRUSH])) is {drawings: 2, brushes: 1}
+    now = diary.load()
+    for each part in ["drawings", "stars", "chosen", "minutes", "goal", "reminder"]: assert now[part] is a_diary()[part] end
+    assert now.phone.draft is "draft-5.png"
+    assert length of brushes.load() is 1
+    # Once more: nothing is missing, and nothing comes twice.
+    assert what_is_missing(ALL, words) is []
+    assert take_in(words, json.stringify([A_BRUSH])) is {drawings: 0, brushes: 0}
+    assert diary.load() is now
+end
+
+test "what is here stays as it is" provide {fs}:
+    put_away(ALL)
+    put_away(["2027-02-01-9.jpg", "draft-9.png"])
+    mine = diary.empty_diary()
+    mine.drawings = [{name: "2027-01-04-1.jpg", day: days.from_text("2027-01-04"), way: "drawn", words: "my own words"}, {name: "2027-02-01-9.jpg", day: days.from_text("2027-02-01"), way: "photo", words: ""}]
+    mine.stars["2027-01-04-1.jpg"] = 1
+    mine.phone.draft = "draft-9.png"
+    diary.keep(mine)
+    brushes.keep([{id: 1, name: "Ink", folder: "", tip: "", grain: "", size: 5, strength: 100, notes: []}])
+    assert take_in(json.stringify(a_diary()), json.stringify([A_BRUSH])) is {drawings: 1, brushes: 1}
+    now = diary.load()
+    assert now.drawings.map(when(d): return d.name end) is ["2027-01-04-1.jpg", "2027-01-04-2.jpg", "2027-02-01-9.jpg"]
+    assert now.drawings[0].words is "my own words" and now.stars["2027-01-04-1.jpg"] is 1
+    assert now.phone.draft is "draft-9.png" and now.goal is mine.goal and now.reminder is mine.reminder
+    assert brushes.load().map(when(b): return [b.id, b.name] end) is [[1, "Ink"], [2, "Chalk"]]
+    assert saved() is ["2027-01-04-1.jpg", "2027-01-04-1.ora", "2027-01-04-2.jpg", "2027-02-01-9.jpg", "draft-5.ora", "draft-5.png", "draft-9.png", "tip-a.png"]
+end
+
+test "nothing strange comes in" provide {fs}:
+    diary.keep(diary.empty_diary())
+    put_away(ALL)
+    for each words in ["", "[1", "[]", "\{\}", "\{\"drawings\": 3\}"]:
+        why = ""
+        try: take_in(words, "[]") catch e: why = e end
+        assert why.ends_with("This file is no backup of Drawnday.")
+    end
+    words = json.stringify(a_diary())
+    assert what_is_missing(["../diary.json", "a/b.jpg", ".x", "", "b.jpg.part", "c.jpg"], words) is ["c.jpg"]
+    strange = a_diary()
+    strange.drawings = [{name: "../diary.json", day: 1, way: "drawn", words: ""}, {name: "gone.jpg", day: 1, way: "drawn", words: ""}, {name: "2027-01-04-1.jpg", day: "x", way: "drawn", words: ""}, 7]
+    strange.stars = {"2027-01-04-1.jpg": 99}
+    strange.chosen = {"day x": "2027-01-04-1.jpg", "never 1": "2027-01-04-1.jpg"}
+    strange.minutes = {x: 5}
+    strange.reminder = {on: 1, hour: 77}
+    strange.goal = "all"
+    strange.phone = 5
+    assert take_in(json.stringify(strange), "\{\}") is {drawings: 0, brushes: 0}
+    assert diary.load() is diary.empty_diary()
+    assert take_in(words, json.stringify([{id: 1, name: "a"}, 5, {id: 1, name: "a", folder: "", tip: "../x", grain: "", size: 1, strength: 1}])).brushes is 0
+end

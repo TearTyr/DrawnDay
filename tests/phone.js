@@ -1,10 +1,10 @@
 // A stand-in for the phone: the pages in a browser, with the real program behind them.
-//   node tests/phone.js ./diary-program PICTURES    [looks, layers, brushes or tools]   (needs Node and Playwright)
+//   node tests/phone.js ./diary-program PICTURES    [looks, layers, brushes, tools or backup]   (needs Node and Playwright)
 // It walks through the app as a person would, and leaves pictures of each page.
 "use strict"
 const { chromium } = require("playwright")
 const http = require("http"), fs = require("fs"), os = require("os"), path = require("path")
-const { spawn } = require("child_process")
+const { spawn, spawnSync } = require("child_process")
 const readline = require("readline")
 
 const [program, shots, part = "walk"] = process.argv.slice(2)
@@ -44,6 +44,11 @@ const server = http.createServer(async (request, answer) => {
     fs.renameSync(path.join(home, "part"), path.join(home, "saved", url.searchParams.get("name")))
     return answer.end()
   }
+  // The place that the user chose for a file of theirs.
+  if (url.pathname === "/put") {
+    fs.appendFileSync(path.join(home, "outside"), Buffer.from(text, "base64"))
+    return answer.end()
+  }
   // A newer version is there only in the part about brushes, as its line takes room.
   if (url.pathname === "/newest.json") return answer.end(JSON.stringify({ version: part === "brushes" ? "9.9.9" : "0.1.0", link: "https://github.com/TearTyr/DrawnDay/releases/download/newest/Drawnday.apk", news: ["Fixed: some places could not be scrolled", "New tools in the studio"] }))
   const name = url.pathname === "/" ? "/index.html" : url.pathname
@@ -71,6 +76,16 @@ function host() {
     keep: name => now("/keep?name=" + name),
     share(name, type) {
       localStorage.shared = name + " " + type
+      return ""
+    },
+    // The one who chooses a place: here, unless the test says not to.
+    place(name, type) {
+      localStorage.placed = name + " " + type
+      setTimeout(() => kravo.placed(localStorage.no_place ? null : ""), 50)
+    },
+    put: piece => localStorage.full ? "No space left" : now("/put", piece),
+    put_away(whole) {
+      localStorage.whole = whole
       return ""
     },
     remind(id, text) {
@@ -140,7 +155,9 @@ async function walk() {
   const page = await phone.newPage()
   page.setDefaultTimeout(6000)
   page.on("pageerror", e => check("no error in the page: " + e.message, false))
-  page.on("console", m => { if (m.type() === "error") check("nothing complains: " + m.text(), false) })
+  // What a part does wrong on purpose.
+  let wanted = /^$/
+  page.on("console", m => { if (m.type() === "error" && !wanted.test(m.text())) check("nothing complains: " + m.text(), false) })
   await page.addInitScript(host)
   await page.clock.install({ time: new Date("2027-01-04T17:00:00") })
 
@@ -845,6 +862,122 @@ async function walk() {
   for (const k of ["id", "tip"]) delete first[k], delete last[k]
   check("and comes back as it was", JSON.stringify(Object.entries(first).sort()) === JSON.stringify(Object.entries(last).sort()))
   }
+  if (part === "backup") {
+    wanted = /^Error: (No space left|This file is damaged)/
+    const outside = path.join(home, "outside"), saved = path.join(home, "saved")
+    const press_settings = async () => {
+      await press("Settings")
+      await shows("Make a backup")
+    }
+    const all = () => Object.fromEntries(fs.readdirSync(saved).filter(n => !n.endsWith(".part")).map(n => [n, require("crypto").createHash("sha256").update(fs.readFileSync(path.join(saved, n))).digest("hex")]))
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+    const words_of = async () => (await page.getByText(/^(The backup|The copy|Everything in|.* came back|This file|No space|No app)/).first().textContent({ timeout: 20000 }))
+    const quiet_again = async () => {
+      await page.clock.runFor(7000)
+      await still()
+    }
+
+    // Two photos, and one drawing with layers.
+    await take({})
+    await take({ hue: 200 })
+    await press("Draw another one")
+    await page.mouse.move(90, 300)
+    await page.mouse.down()
+    await page.mouse.move(300, 420, { steps: 6 })
+    await page.mouse.up()
+    await still()
+    await press("Keep")
+    await until("the drawing is kept", s => Object.keys(s.drawings).length === 3)
+    const was = await state(), files = all()
+    check("there are three drawings, one with layers", Object.keys(files).filter(n => n.endsWith(".jpg")).length === 3 && Object.keys(files).some(n => n.endsWith(".ora")))
+
+    await press_settings()
+    check("no backup was made yet", await page.getByText(/^No backup yet/).count() > 0)
+    await shot("8-settings-backup")
+    await page.evaluate(() => localStorage.no_place = "yes")
+    await press("Make a backup")
+    await page.waitForTimeout(300)
+    check("without a place nothing is written", !fs.existsSync(outside) && !await says("Writing the backup"))
+    await page.evaluate(() => { delete localStorage.no_place; localStorage.full = "yes" })
+    await press("Make a backup")
+    check("no room is told", (await words_of()).startsWith("No space left"))
+    check("half a backup does not stay", await page.evaluate(() => localStorage.whole) === "false")
+    await page.evaluate(() => delete localStorage.full)
+    await quiet_again()
+    await press("Make a backup")
+    check("the backup is told: " + await words_of(), (await words_of()).startsWith("The backup is written, with 3 drawings."))
+    check("its name: " + await page.evaluate(() => localStorage.placed), /^Drawnday 2027-01-04\.zip application\/zip$/.test(await page.evaluate(() => localStorage.placed)))
+    await shot("8-backup-done")
+    await quiet_again()
+    check("the day of the backup stands there", await page.getByText(/^Last backup: Monday, 4 January/).count() > 0)
+    // Another program reads it, and finds each file as it is.
+    const other = spawnSync("python3", ["-I", "-c", "import sys,zipfile,hashlib,json\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(json.dumps({n:hashlib.sha256(z.read(n)).hexdigest() for n in sorted(z.namelist())}))", outside])
+    const there = JSON.parse(other.stdout.toString() || "{}")
+    check("another program finds every file in it, unchanged", same(Object.fromEntries(Object.entries(there).filter(([n]) => n.startsWith("saved/")).map(([n, sum]) => [n.slice(6), sum])), files) && "diary.json" in there && "brushes.json" in there)
+
+    const back = async file => {
+      await page.setInputFiles("#backup", file)
+      return words_of()
+    }
+    check("taken in where everything is, it does nothing", (await back(outside)) === "Everything in this backup is here already." && same(all(), files))
+    await quiet_again()
+
+    // One drawing is deleted, and comes back with all that belonged to it.
+    const gone = was.names[2]
+    await page.evaluate(name => kravo.ask({ what: "remove", name, today: "2027-01-04" }), gone)
+    check("a drawing is gone", !fs.existsSync(path.join(saved, gone)))
+    check("it comes back", (await back(outside)) === "1 drawing came back.")
+    check("as it was", same(all(), files) && same((await state()).names, was.names))
+    await shot("8-restored")
+    await quiet_again()
+
+    // A new phone.
+    for (const name of fs.readdirSync(saved)) fs.unlinkSync(path.join(saved, name))
+    for (const name of fs.readdirSync(home).filter(n => n.endsWith(".json"))) fs.unlinkSync(path.join(home, name))
+    await page.evaluate(() => kravo.ask({ what: "goal", kind: "drawings", many: 7, days: 0, today: "2027-01-04" }))
+    await page.evaluate(() => kravo.ask({ what: "phone", set: { welcomed: true }, today: "2027-01-04" }))
+    await page.reload()
+    await page.waitForTimeout(300)
+    await page.clock.runFor(5000)
+    await press_settings()
+    // Packed anew by another program, smaller and inside of a folder.
+    const anew = path.join(home, "anew.zip")
+    spawnSync("python3", ["-I", "-c", "import sys,zipfile\na=zipfile.ZipFile(sys.argv[1])\nb=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED)\nfor n in a.namelist(): b.writestr('My backup/'+n,a.read(n))\nb.close()", outside, anew])
+    check("on a new phone all come back, also from a file packed anew", (await back(anew)) === "3 drawings came back.")
+    check("every file is as it was", same(all(), files))
+    const now = await state()
+    check("and the diary too", same(now.names, was.names) && same(now.goal, was.goal) && same(now.drawings, was.drawings))
+    await quiet_again()
+
+    // Files that are wrong.
+    const bytes = fs.readFileSync(outside), bad = path.join(home, "bad.zip")
+    fs.writeFileSync(bad, bytes.subarray(0, bytes.length - 3000))
+    check("half a file is refused", (await back(bad)).startsWith("This file is damaged") && same(all(), files))
+    await quiet_again()
+    fs.writeFileSync(bad, "hello")
+    check("and something else too", (await back(bad)).startsWith("This file is damaged"))
+    await quiet_again()
+    const hurt = Buffer.from(bytes)
+    hurt[bytes.indexOf(Buffer.from("saved/" + was.names[1])) + 5000] ^= 255
+    fs.writeFileSync(bad, hurt)
+    fs.unlinkSync(path.join(saved, was.names[1]))
+    await page.evaluate(name => kravo.ask({ what: "remove", name, today: "2027-01-04" }), was.names[1])
+    check("a damaged picture does not come in, and that is told", (await back(bad)) === "Everything in this backup is here already. 1 file in the backup could not be read." && !fs.existsSync(path.join(saved, was.names[1])))
+    await quiet_again()
+    check("the whole backup still has it", (await back(outside)) === "1 drawing came back." && same(all(), files))
+    await quiet_again()
+
+    // One drawing for somebody else.
+    fs.unlinkSync(outside)
+    await press("Home")
+    await press(/^Drawing of/)
+    await shot("8-one")
+    await press("Save a copy")
+    check("a copy of one drawing", (await words_of()) === "The copy is there." && Object.values(files).includes(require("crypto").createHash("sha256").update(fs.readFileSync(outside)).digest("hex")))
+    await page.setViewportSize({ width: 320, height: 568 })
+    await quiet_again()
+    await shot("8-one-small")
+  }
   if (part === "looks") {
   // From a button, from empty ground and in an arc that begins to the side, a thumb scrolls.
   await page.setViewportSize({ width: 407, height: 600 })
@@ -914,7 +1047,7 @@ async function walk() {
 
 // In Kravo a name given inside a function takes the place of a function of that name in the same
 // file. It happened once, so it is looked for here.
-for (const file of ["screens.kv", "brushes.kv", "look.kv", "diary.kv", "files.kv", "days.kv", "kgp/ui.kv"]) {
+for (const file of ["screens.kv", "brushes.kv", "look.kv", "diary.kv", "files.kv", "days.kv", "backup.kv", "kgp/ui.kv"]) {
   const text = fs.readFileSync(path.join(root, file), "utf8"), names = [...text.matchAll(/^to (\w+)\(/gm)].map(m => m[1])
   for (const name of names) if (new RegExp(`^ +(${name} = |for each ${name}(,| in | from ))`, "m").test(text)) check(`${file}: ${name} is a function and something else`, false)
 }

@@ -5,9 +5,12 @@ use "./kravo/android/app.kv"
 use "./diary.kv"
 use "./screens.kv"
 use "./brushes.kv" as brushes
+use "./backup.kv"
 
 app.serve(when(q):
     if q.what is "screen": return screens.answer(q) end
     if q.what is "clip": return brushes.read_clip() end
+    if q.what is "backup": return backup.what_to_keep() end
+    if q.what is "missing": return backup.what_is_missing(q.names, q.diary) end
     return diary.answer(q)
 end)

@@ -98,5 +98,5 @@ const ora = (() => {
     return { wide: Number(page.getAttribute("w")), high: Number(page.getAttribute("h")), layers }
   }
 
-  return { write, read, zip, unzip }
+  return { write, read, zip, unzip, crc }
 })()
