@@ -46,6 +46,17 @@ checks that words can be read on what lies below them (WCAG: 4.5 to 1, and 7 to 
 | Settings | The goal as a very large number, the week as rising steps, and the backup |
 | Studio | The sheet has the whole screen. Thin symbols float over it, one small bar holds the tools, and cards open from their symbols. All of it fades while a finger draws |
 
+## The new look (`native/`)
+
+The same pages with less on them, after the intro of KGP. `NOW.airy` in `screens.kv` turns it on; the released app
+does not have it yet.
+
+- **One thin pen.** Titles and buttons stand in the capitals of `kgp/pen.kv`. Whole sentences stay in a font that reads well.
+- **Lines and brackets in place of filled shapes.** What is to be pressed first stands in brackets. The leaning edge stays where a drawing is.
+- **Each way says what it does** in a small line below its name, so that a newcomer needs no help.
+- **Red still means now:** the goal as it fills, and today.
+- **A turned phone is a page of its own:** the places to go to stand on the left, the day and its drawing beside them, and what can be done on the right.
+
 ## How a screen is made
 
 There is no CSS and no HTML page. In the manner of GPUI, a screen is a function that gives a tree of boxes:

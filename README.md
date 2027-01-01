@@ -30,10 +30,12 @@ libraries, no CSS. The letters are Space Grotesk, Plus Jakarta Sans and Syne (`p
 | `screens.kv` | All screens, and what happens when something is touched |
 | `brushes.kv` | The user's own brushes, and what a file of Clip Studio says |
 | `look.kv` | Colors, curves and times |
+| `native/` | The same screens as an app without any web page, in the new look. A second app, with a diary of its own; not released. Missing: the studio, moving the corners of a photo, brush files |
 | `pages/` | The painter, which draws the frames on the graphics card, and what only the phone can do; `draw.js` is the sheet of the studio, `brushes.js` reads and writes the brushes of other programs, `crop.js` turns a photo flat |
 | `icon.kv` | Draws the icon |
 | `docs/STUDIO.md` | What the studio can do, and what comes next |
 | `docs/DESIGN.md` | How it looks and moves, why, and how a screen is made |
+| `tests/native.sh`, `tests/cost.sh` | Try `native/` on Android's own phone, and measure it beside the released app |
 | `tests/phone.js` | Walks through the app in a browser, as a person would |
 
 ```bash
