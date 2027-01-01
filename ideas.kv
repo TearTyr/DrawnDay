@@ -1,0 +1,17 @@
+# Something to draw for each day, for those who sit before an empty page.
+use "./days.kv"
+
+const THINGS = ["a cup", "your left hand", "a key", "a shoe", "the view from a window", "a plant", "a chair", "someone who waits", "a cat", "crumpled paper", "a street corner", "a spoon", "a face from memory", "a cloud", "a bicycle", "fruit", "an old house", "a bird", "a lamp", "your breakfast", "a tree without leaves", "a door", "a fish", "a coat on a hook", "a machine that does not exist", "a staircase", "a sleeping animal", "a bag", "a boat", "someone who reads", "a stone"]
+const WAYS = ["in one line, without lifting the pen", "with shadows only", "in five minutes", "very large", "with your other hand", "with two colors", "as if it were alive", "from above", "with straight lines only", "without looking at the paper", "as a stamp", "in the rain", "with dots", "slowly", "as a child would", "at night", "from very near", "with one thick brush", "three times, smaller each time"]
+
+# The lists have 31 and 19 entries, so the same pair comes again after 589 days.
+to idea(day):
+    words = "{THINGS[mod(day, 31)]}, {WAYS[mod(day, 19)]}"
+    return words[0].upper() + words.slice(1)
+end
+
+to mod(a, b): return a - b * days.whole(a, b) end
+
+example length of THINGS is 31
+example length of WAYS is 19
+example idea(0) is "A cup, in one line, without lifting the pen"

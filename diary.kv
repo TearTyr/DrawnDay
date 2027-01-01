@@ -1,0 +1,384 @@
+# The diary: all drawings with their days, the goal, and the best of each time.
+#
+# Every drawing of a day competes for the day. The winners of the days compete for the week,
+# those of the weeks for the month, then for two months, and for half a year. There the best
+# one so far competes again. Where nothing was chosen, all of them go on, so nobody has to.
+use sys.fs
+use json
+use "./days.kv"
+use "./ideas.kv"
+use "./paper.kv"
+
+const FILE = "diary.json"
+const COPY = "diary.copy.json"
+const KINDS = ["day", "week", "month", "pair", "half"]
+const WAYS = ["photo", "file", "drawn"]
+
+to empty_diary():
+    return {
+        goal: {kind: "drawings", many: 1},
+        reminder: {on: false, hour: 18, minute: 0, days: "1111111"},
+        drawings: [],
+        chosen: {},
+        stars: {},
+        minutes: {}
+    }
+end
+
+to load():
+    found = {}
+    for each file in [FILE, COPY]:
+        if found is empty and fs.exists(file):
+            try: found = json.parse(fs.read(file)) catch e: found = {} end
+        end
+    end
+    # What an older version did not have yet.
+    all = empty_diary()
+    for each name in all:
+        if found.has(name): all[name] = found[name] end
+    end
+    return all
+end
+
+# Two files, one after the other: a phone that goes off in the middle leaves one of them whole.
+to keep(all):
+    fs.write(COPY, json.stringify(all))
+    fs.write(FILE, json.stringify(all))
+end
+
+# --- who competes ---
+
+to of_day(all, day): return all.drawings.filter(when(d): return d.day is day end).map(when(d): return d.name end) end
+
+to candidates(all, kind, n):
+    if kind is "day": return of_day(all, n) end
+    out = []
+    if kind is "week":
+        for each day from days.first_day(n) to days.first_day(n) + 6: gather(all, "day", day, out) end
+    else if kind is "month":
+        for each week from days.first_week(n) to days.first_week(n + 1) - 1: gather(all, "week", week, out) end
+    else if kind is "pair":
+        for each month from n * 2 to n * 2 + 1: gather(all, "month", month, out) end
+    else:
+        for each pair from n * 3 to n * 3 + 2: gather(all, "pair", pair, out) end
+        before = best_before(all, n)
+        if out is not empty and before is not none and before is not in out: out.add(before) end
+    end
+    return out
+end
+
+to gather(all, kind, n, out):
+    best = best_of(all, kind, n)
+    more = [best]
+    if best is none: more = candidates(all, kind, n) end
+    for each name in more:
+        if name is not in out: out.add(name) end
+    end
+end
+
+# The chosen one, or the only one, or none.
+to best_of(all, kind, n):
+    who = candidates(all, kind, n)
+    chosen = all.chosen.get("{kind} {n}")
+    if chosen is in who: return chosen end
+    if length of who is 1: return first of who end
+    return none
+end
+
+to first_half(all):
+    least = none
+    for each d in all.drawings:
+        if least is none or d.day < least: least = d.day end
+    end
+    if least is none: return none end
+    return days.whole(days.month_of_week(days.week_of(least)), 6)
+end
+
+# The best of the last half-year before this one that has a winner.
+to best_before(all, half):
+    from = first_half(all)
+    if from is none: return none end
+    best = none
+    for each h from from to half - 1:
+        winner = best_of(all, "half", h)
+        if winner is not none: best = winner end
+    end
+    return best
+end
+
+# --- what the page shows ---
+
+to number_of(kind, day):
+    if kind is "day": return day end
+    week = days.week_of(day)
+    if kind is "week": return week end
+    month = days.month_of_week(week)
+    if kind is "month": return month end
+    if kind is "pair": return days.whole(month, 2) end
+    return days.whole(month, 6)
+end
+
+to title_of(kind, n):
+    if kind is "day": return days.day_title(n) end
+    if kind is "week": return days.week_title(n) end
+    if kind is "month": return days.month_title(n) end
+    if kind is "pair": return days.pair_title(n) end
+    return days.half_title(n)
+end
+
+to round(all, kind, n):
+    return {kind: kind, number: n, title: title_of(kind, n), candidates: candidates(all, kind, n), best: best_of(all, kind, n)}
+end
+
+# All times of one kind that have drawings, in order.
+to numbers(all, kind):
+    seen = {}
+    out = []
+    for each d in all.drawings:
+        n = number_of(kind, d.day)
+        if not seen.has("{n}"):
+            seen["{n}"] = true
+            out.add(n)
+        end
+    end
+    out.sort()
+    return out
+end
+
+# A day in the middle of this time.
+to day_in(kind, n):
+    if kind is "day": return n end
+    if kind is "week": return n * 7 end
+    if kind is "month": return days.first_week(n) * 7 end
+    if kind is "pair": return days.first_week(n * 2) * 7 end
+    return days.first_week(n * 6) * 7
+end
+
+# Times that are over, have more than one candidate and no best one. A time waits until those
+# inside of it are decided, because they decide who competes.
+to open_rounds(all, today):
+    out = []
+    for each kind in KINDS:
+        now = number_of(kind, today)
+        for each n in numbers(all, kind):
+            if n < now:
+                r = round(all, kind, n)
+                waits = out.filter(when(o): return number_of(kind, day_in(o.kind, o.number)) is n end) is not empty
+                if r.best is none and length of r.candidates is more than 1 and not waits: out.add(r) end
+            end
+        end
+    end
+    return out
+end
+
+to bests(all):
+    out = []
+    for each kind in ["half", "pair", "month", "week"]:
+        found = []
+        for each n in numbers(all, kind):
+            r = round(all, kind, n)
+            r.now = r.best
+            found.add(r)
+        end
+        found.reverse()
+        out.add({kind: kind, rounds: found})
+    end
+    return out
+end
+
+to done_on(all, day):
+    if all.goal.kind is "minutes": return all.minutes.get("{day}", 0) end
+    return length of of_day(all, day)
+end
+
+# Days in a row with a drawing, up to today. Today counts when it has one, and does not break
+# the row when it has none yet.
+to row(all, today):
+    has = {}
+    for each d in all.drawings: has["{d.day}"] = true end
+    day = today
+    if not has.has("{day}"): day -= 1 end
+    n = 0
+    while has.has("{day}"):
+        n += 1
+        day -= 1
+    end
+    return n
+end
+
+to week_page(all, n):
+    days_ = []
+    for each day from days.first_day(n) to days.first_day(n) + 6:
+        days_.add({title: days.day_title(day), day: day, names: of_day(all, day), best: best_of(all, "day", day)})
+    end
+    weeks = numbers(all, "week")
+    return {number: n, title: days.week_title(n), days: days_, best: best_of(all, "week", n), first: weeks[0] otherwise n}
+end
+
+to state(all, today):
+    by_name = {}
+    for each d in all.drawings:
+        by_name[d.name] = {way: d.way, words: d.words, title: days.day_title(d.day), day: d.day, stars: all.stars.get(d.name, 0)}
+    end
+    return {
+        today: today,
+        title: days.day_title(today),
+        idea: ideas.idea(today),
+        goal: all.goal,
+        reminder: all.reminder,
+        done: done_on(all, today),
+        row: row(all, today),
+        drawings: by_name,
+        names: of_day(all, today),
+        week: week_page(all, days.week_of(today)),
+        open: open_rounds(all, today),
+        bests: bests(all),
+        reigning: best_before(all, number_of("half", today) + 1)
+    }
+end
+
+# --- what the page asks for ---
+
+to add(all, q, today):
+    if not fs.exists("saved/{q.name}"): raise "{q.name} was not saved" end
+    if q.way is not in WAYS: raise "nobody knows the way '{q.way}'" end
+    if length of all.drawings.filter(when(d): return d.name is q.name end) is not 0: raise "{q.name} is there already" end
+    all.drawings.add({name: q.name, day: today, way: q.way, words: q.get("words", "")})
+end
+
+to remove(all, name):
+    all.drawings = all.drawings.filter(when(d): return d.name is not name end)
+    all.stars.remove(name)
+    for each key in all.chosen.keys():
+        if all.chosen[key] is name: all.chosen.remove(key) end
+    end
+    if fs.exists("saved/{name}"): fs.remove("saved/{name}") end
+end
+
+to choose(all, q):
+    if q.kind is not in KINDS: raise "nobody knows the time '{q.kind}'" end
+    if q.name is not in candidates(all, q.kind, q.number): raise "{q.name} is not one of them" end
+    all.chosen["{q.kind} {q.number}"] = q.name
+end
+
+to rate(all, q):
+    if q.stars is not an int or q.stars < 0 or q.stars > 5: raise "0 to 5 stars, not {q.stars}" end
+    all.stars[q.name] = q.stars
+end
+
+to set_goal(all, q):
+    if q.kind is not in ["drawings", "minutes"]: raise "a goal is drawings or minutes" end
+    if q.many is not an int or q.many < 1 or q.many > 600: raise "a goal is a number from 1 to 600" end
+    all.goal = {kind: q.kind, many: q.many}
+end
+
+to answer(q):
+    # These keep nothing.
+    if q.what is "paper": return paper.find(q.width, q.height, q.light) end
+    all = load()
+    today = days.from_text(q.today)
+    if q.what is "week": return week_page(all, q.number) end
+    if q.what is "state": return state(all, today) end
+    match q.what:
+        "add" -> add(all, q, today)
+        "remove" -> remove(all, q.name)
+        "choose" -> choose(all, q)
+        "rate" -> rate(all, q)
+        "words" -> for_name(all, q.name).words = q.words
+        "goal" -> set_goal(all, q)
+        "reminder" -> all.reminder = {on: q.on, hour: q.hour, minute: q.minute, days: q.days}
+        "minutes" -> all.minutes["{today}"] = all.minutes.get("{today}", 0) + q.many
+        default -> raise "nobody knows how to {q.what}"
+    end
+    keep(all)
+    return state(all, today)
+end
+
+to for_name(all, name):
+    for each d in all.drawings:
+        if d.name is name: return d end
+    end
+    raise "{name} is not in the diary"
+end
+
+# --- tests ---
+
+to with_drawings(list):
+    all = empty_diary()
+    for each d in list: all.drawings.add({name: d[0], day: days.from_text(d[1]), way: "drawn", words: ""}) end
+    return all
+end
+
+test "the best of a day, a week, a month, and on":
+    all = with_drawings([["a", "2027-01-04"], ["b", "2027-01-04"], ["c", "2027-01-06"], ["d", "2027-01-12"], ["e", "2027-02-20"], ["f", "2027-05-01"], ["g", "2027-08-01"]])
+    today = days.from_text("2027-08-03")
+    monday = days.from_text("2027-01-04")
+    week = days.week_of(monday)
+    assert best_of(all, "day", monday) is none
+    assert candidates(all, "week", week) is ["a", "b", "c"]
+    # The week, the month and the rest wait for the day.
+    assert open_rounds(all, today).map(when(r): return r.title end) is ["Monday, 4 January"]
+    choose(all, {kind: "day", number: monday, name: "b"})
+    assert candidates(all, "week", week) is ["b", "c"]
+    choose(all, {kind: "week", number: week, name: "c"})
+    january = 2027 * 12
+    assert candidates(all, "month", january) is ["c", "d"]
+    choose(all, {kind: "month", number: january, name: "c"})
+    assert candidates(all, "pair", 2027 * 6) is ["c", "e"]
+    choose(all, {kind: "pair", number: 2027 * 6, name: "e"})
+    half = 2027 * 2
+    assert candidates(all, "half", half) is ["e", "f"]
+    assert candidates(all, "half", half + 1) is ["g"]
+    choose(all, {kind: "half", number: half, name: "e"})
+    # The best one so far competes again.
+    assert candidates(all, "half", half + 1) is ["g", "e"]
+    assert best_of(all, "half", half + 1) is none
+    # The open ones: only what is over.
+    assert open_rounds(all, today).map(when(r): return r.title end) is []
+end
+
+test "a choice that is no longer there":
+    all = with_drawings([["a", "2027-01-04"], ["b", "2027-01-04"], ["c", "2027-01-04"]])
+    day = days.from_text("2027-01-04")
+    choose(all, {kind: "day", number: day, name: "a"})
+    all.drawings.remove(0)
+    assert best_of(all, "day", day) is none
+    why = ""
+    try: choose(all, {kind: "day", number: day, name: "a"}) catch e: why = e end
+    assert why.contains("is not one of them")
+end
+
+test "days in a row":
+    all = with_drawings([["a", "2027-01-01"], ["b", "2027-01-02"], ["c", "2027-01-03"], ["d", "2027-01-05"]])
+    assert row(all, days.from_text("2027-01-03")) is 3
+    assert row(all, days.from_text("2027-01-04")) is 3
+    assert row(all, days.from_text("2027-01-05")) is 1
+    assert row(all, days.from_text("2027-01-07")) is 0
+end
+
+test "the questions of the page" provide {fs}:
+    fs.mkdir("saved")
+    fs.write("saved/a.jpg", "a")
+    fs.write("saved/b.jpg", "b")
+    s = answer({what: "state", today: "2027-01-01"})
+    assert s.names is [] and s.open is [] and s.reigning is none
+    answer({what: "add", today: "2027-01-01", name: "a.jpg", way: "photo"})
+    answer({what: "add", today: "2027-01-01", name: "b.jpg", way: "drawn"})
+    s = answer({what: "state", today: "2027-01-02"})
+    assert length of s.open is 1
+    s = answer({what: "choose", today: "2027-01-02", kind: "day", number: s.open[0].number, name: "b.jpg"})
+    assert s.open is [] and s.row is 1
+    s = answer({what: "rate", today: "2027-01-02", name: "b.jpg", stars: 4})
+    assert s.drawings["b.jpg"].stars is 4
+    s = answer({what: "goal", today: "2027-01-02", kind: "minutes", many: 20})
+    s = answer({what: "minutes", today: "2027-01-02", many: 12})
+    assert s.done is 12
+    s = answer({what: "remove", today: "2027-01-02", name: "b.jpg"})
+    assert not fs.exists("saved/b.jpg")
+    # The second file counts when the first one was cut off.
+    fs.write("diary.json", "\{\"goal\": ")
+    assert answer({what: "state", today: "2027-01-02"}).goal.many is 20
+    why = ""
+    try: answer({what: "fly", today: "2027-01-02"}) catch e: why = e end
+    assert why.contains("nobody knows how to fly")
+end

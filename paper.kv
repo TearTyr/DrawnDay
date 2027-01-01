@@ -1,0 +1,314 @@
+# Finds the sheet of paper in a photo, and whether something is drawn on it. No outside
+# library and no trained network: paper is the large light piece with four straight sides.
+#
+# The page gives a small picture, about 160 points on its longer side. `light` has for each
+# point the least of its red, green and blue: white paper is high in all three, while wood,
+# skin and colored cloth are low in at least one.
+use math
+
+const LEAST = 0.1               # so much of the picture a sheet has at least
+const FULL = 0.86               # so much of its four sides is filled by a true sheet
+const DARKER = 0.82             # a line is so much darker than the paper around it
+
+# {corners: [[x, y], ...] from the upper left on, in parts of the picture; sure; ink} or
+# {corners: none, ink}
+to find(width, height, light):
+    if length of light is not width * height or width < 8 or height < 8: raise "this is no picture of {width} by {height}" end
+    soft = blurred(width, height, light)
+    best = none
+    for each limit in limits(soft):
+        piece = largest(width, height, soft, limit)
+        # The whole picture is no sheet on a table.
+        if piece.size < LEAST * width * height: continue end
+        corners = four(hull(piece.edge))
+        if corners is none: continue end
+        room = area(corners)
+        if room < LEAST * width * height or room > 0.97 * width * height: continue end
+        fit = math.min(piece.size / room, room / math.max(piece.size, 1))
+        if touches(corners, width, height) >= 3: fit -= 0.2 end
+        if fit >= FULL and (best is none or fit > best.sure): best = {corners: corners, sure: fit} end
+    end
+    if best is none:
+        whole = [[0, 0], [width - 1, 0], [width - 1, height - 1], [0, height - 1]]
+        return {corners: none, sure: 0, ink: ink(width, height, light, whole)}
+    end
+    corners = in_order(best.corners)
+    return {
+        corners: corners.map(when(c): return [(c[0] + 0.5) / width, (c[1] + 0.5) / height] end),
+        sure: math.round(best.sure * 100) / 100,
+        ink: ink(width, height, light, corners)
+    }
+end
+
+# The mean of each point and its eight neighbors: paper has grain, and photos have noise.
+to blurred(w, h, a):
+    out = []
+    for each y from 0 to h - 1:
+        for each x from 0 to w - 1:
+            sum = 0
+            n = 0
+            for each yy from math.max(y - 1, 0) to math.min(y + 1, h - 1):
+                for each xx from math.max(x - 1, 0) to math.min(x + 1, w - 1):
+                    sum += a[yy * w + xx]
+                    n += 1
+                end
+            end
+            out.add(math.floor(sum / n))
+        end
+    end
+    return out
+end
+
+# Where light and dark part best (Otsu 1979), and steps around it: light falls unevenly.
+to limits(a):
+    many = []
+    repeat 256 times: many.add(0) end
+    all = 0
+    for each v in a:
+        many[v] += 1
+        all += v
+    end
+    best = 0
+    middle = 128
+    below = 0
+    sum = 0
+    for each t from 0 to 254:
+        below += many[t]
+        sum += t * many[t]
+        above = length of a - below
+        if below > 0 and above > 0:
+            apart = sum / below - (all - sum) / above
+            worth = below * 1.0 * above * apart * apart
+            if worth > best:
+                best = worth
+                middle = t
+            end
+        end
+    end
+    return [0, 12, -12, 24, -24, 40].map(when(step): return middle + step end).filter(when(t): return t > 8 and t < 250 end)
+end
+
+# The largest connected piece that is lighter than the limit, with the drawing inside of it
+# filled: {size, edge}. The edge has the first and the last point of each line.
+to largest(w, h, a, limit):
+    mark = []
+    for each v in a:
+        if v > limit: mark.add(0) else: mark.add(-1) end
+    end
+    best = {size: 0, edge: []}
+    number = 0
+    for each start from 0 to w * h - 1:
+        if mark[start] is not 0: continue end
+        number += 1
+        mark[start] = number
+        todo = [start]
+        left = []
+        right = []
+        repeat h times:
+            left.add(w)
+            right.add(-1)
+        end
+        while todo is not empty:
+            at = todo.pop()
+            x = at % w
+            y = math.floor(at / w)
+            if x < left[y]: left[y] = x end
+            if x > right[y]: right[y] = x end
+            if x > 0 and mark[at - 1] is 0:
+                mark[at - 1] = number
+                todo.add(at - 1)
+            end
+            if x < w - 1 and mark[at + 1] is 0:
+                mark[at + 1] = number
+                todo.add(at + 1)
+            end
+            if y > 0 and mark[at - w] is 0:
+                mark[at - w] = number
+                todo.add(at - w)
+            end
+            if y < h - 1 and mark[at + w] is 0:
+                mark[at + w] = number
+                todo.add(at + w)
+            end
+        end
+        size = 0
+        edge = []
+        for each y from 0 to h - 1:
+            if right[y] >= 0:
+                size += right[y] - left[y] + 1
+                edge.add([left[y], y])
+                edge.add([right[y], y])
+            end
+        end
+        if size > best.size: best = {size: size, edge: edge} end
+    end
+    return best
+end
+
+to turn(a, b, c): return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) end
+
+# The points that a string around all of them would touch (Andrew 1979).
+to hull(points):
+    sorted = points.slice(0)
+    sorted.sort(when(p): return p[0] * 10000 + p[1] end)
+    if length of sorted < 3: return sorted end
+    low = half_hull(sorted)
+    sorted.reverse()
+    high = half_hull(sorted)
+    low.pop()
+    high.pop()
+    for each p in high: low.add(p) end
+    return low
+end
+
+to half_hull(points):
+    out = []
+    for each p in points:
+        while length of out >= 2 and turn(out[-2], out[-1], p) <= 0: out.pop() end
+        out.add(p)
+    end
+    return out
+end
+
+# The four points of the hull with the most room between them, or none.
+to four(h):
+    n = length of h
+    if n < 4: return none end
+    most = 0
+    best = none
+    for each i from 0 to n - 3:
+        for each k from i + 2 to n - 1:
+            one = 0
+            a = -1
+            for each j from i + 1 to k - 1:
+                t = math.abs(turn(h[i], h[k], h[j]))
+                if t > one:
+                    one = t
+                    a = j
+                end
+            end
+            other = 0
+            b = -1
+            for each j from k + 1 to n + i - 1:
+                t = math.abs(turn(h[i], h[k], h[j % n]))
+                if t > other:
+                    other = t
+                    b = j % n
+                end
+            end
+            if a >= 0 and b >= 0 and one + other > most:
+                most = one + other
+                best = [h[i], h[a], h[k], h[b]]
+            end
+        end
+    end
+    return best
+end
+
+to area(c): return math.abs(turn(c[0], c[1], c[2])) / 2 + math.abs(turn(c[0], c[2], c[3])) / 2 end
+
+# How many sides of the picture the corners lie on.
+to touches(c, w, h):
+    n = 0
+    for each test_ in [when(p): return p[0] <= 1 end, when(p): return p[0] >= w - 2 end, when(p): return p[1] <= 1 end, when(p): return p[1] >= h - 2 end]:
+        if length of c.filter(test_) > 0: n += 1 end
+    end
+    return n
+end
+
+# Upper left, upper right, lower right, lower left.
+to in_order(c):
+    x = (c[0][0] + c[1][0] + c[2][0] + c[3][0]) / 4
+    y = (c[0][1] + c[1][1] + c[2][1] + c[3][1]) / 4
+    around = c.slice(0)
+    if turn(around[0], around[1], around[2]) < 0: around.reverse() end
+    first_ = 0
+    least = none
+    for each i from 0 to 3:
+        far = around[i][0] - x + around[i][1] - y
+        if least is none or far < least:
+            least = far
+            first_ = i
+        end
+    end
+    return range(4).map(when(i): return around[(first_ + i) % 4] end)
+end
+
+# The part of the sheet that is darker than the paper around it, without its border.
+to ink(w, h, a, corners):
+    inside = 0
+    dark = 0
+    step = math.max(3, math.floor(math.max(w, h) / 12))
+    x = (corners[0][0] + corners[1][0] + corners[2][0] + corners[3][0]) / 4
+    y = (corners[0][1] + corners[1][1] + corners[2][1] + corners[3][1]) / 4
+    c = corners.map(when(p): return [x + (p[0] - x) * 0.88, y + (p[1] - y) * 0.88] end)
+    for each py from 0 to h - 1:
+        for each px from 0 to w - 1:
+            p = [px, py]
+            if turn(c[0], c[1], p) < 0 or turn(c[1], c[2], p) < 0 or turn(c[2], c[3], p) < 0 or turn(c[3], c[0], p) < 0: continue end
+            inside += 1
+            # The lightest of four places around it is paper, if any of them is.
+            here = py * w + px
+            paper = a[here]
+            if px >= step: paper = math.max(paper, a[here - step]) end
+            if px + step < w: paper = math.max(paper, a[here + step]) end
+            if py >= step: paper = math.max(paper, a[here - step * w]) end
+            if py + step < h: paper = math.max(paper, a[here + step * w]) end
+            if a[here] < paper * DARKER: dark += 1 end
+        end
+    end
+    if inside is 0: return 0 end
+    return math.round(dark / inside * 1000) / 1000
+end
+
+# A table of light `table` with a sheet of light `sheet`, turned a little, and lines on it.
+to made(w, h, table, sheet, corners, lines):
+    out = []
+    for each y from 0 to h - 1:
+        for each x from 0 to w - 1:
+            p = [x, y]
+            on = turn(corners[0], corners[1], p) >= 0 and turn(corners[1], corners[2], p) >= 0 and turn(corners[2], corners[3], p) >= 0 and turn(corners[3], corners[0], p) >= 0
+            v = table + (x * 7 + y * 13) % 11
+            if on:
+                v = sheet - math.floor(x / 8) + (x * 5 + y * 3) % 7
+                if lines and x % 16 < 2 and y % 20 > 6: v = 70 end
+            end
+            out.add(v)
+        end
+    end
+    return out
+end
+
+to far_from(found, corners, w, h):
+    far = 0
+    for each i from 0 to 3:
+        far = math.max(far, math.abs(found.corners[i][0] * w - corners[i][0]))
+        far = math.max(far, math.abs(found.corners[i][1] * h - corners[i][1]))
+    end
+    return far
+end
+
+test "a sheet on a table, straight and turned":
+    for each corners in [[[20, 20], [100, 20], [100, 140], [20, 140]], [[30, 12], [104, 30], [88, 146], [10, 126]], [[60, 10], [110, 70], [60, 140], [12, 75]]]:
+        found = find(120, 160, made(120, 160, 90, 225, corners, true))
+        assert found.corners is not none
+        # The first corner of a sheet that stands on its tip may be another one.
+        if corners[0][0] is not 60: assert far_from(found, corners, 120, 160) < 4 end
+        assert found.ink > 0.03
+    end
+end
+
+test "an empty sheet, and none":
+    corners = [[20, 20], [100, 24], [98, 140], [18, 138]]
+    found = find(120, 160, made(120, 160, 60, 220, corners, false))
+    assert far_from(found, corners, 120, 160) < 4
+    assert found.ink < 0.005
+    nothing = find(120, 160, made(120, 160, 120, 220, [[0, 0], [0, 0], [0, 0], [0, 0]], false))
+    assert nothing.corners is none
+end
+
+test "what is wrong is said":
+    why = ""
+    try: find(10, 10, [1, 2]) catch e: why = e end
+    assert why.contains("this is no picture")
+end

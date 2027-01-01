@@ -1,0 +1,95 @@
+# Days as numbers: 0 is 1 January 1970, a Thursday. Weeks begin on Monday and have the number
+# of the Thursday in them, divided by 7. A week belongs to the month of its Thursday.
+use math
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+to whole(a, b): return math.floor(a / b) end
+
+# From "2027-01-31", as the page writes its date.
+to from_text(date):
+    parts = date.split("-")
+    if length of parts is not 3: raise "'{date}' is no date" end
+    return number(num(parts[0]), num(parts[1]), num(parts[2]))
+end
+
+to number(year, month, day):
+    # The year begins in March here, so that the day of the leap year comes last.
+    y = year
+    if month is at most 2: y -= 1 end
+    m = (month + 9) % 12
+    return 365 * y + whole(y, 4) - whole(y, 100) + whole(y, 400) + whole(153 * m + 2, 5) + day - 719469
+end
+
+# {year, month, day}
+to date(n):
+    z = n + 719468
+    age = whole(z, 146097)
+    d = z - age * 146097
+    y = whole(d - whole(d, 1460) + whole(d, 36524) - whole(d, 146096), 365)
+    left = d - (365 * y + whole(y, 4) - whole(y, 100))
+    m = whole(5 * left + 2, 153)
+    month = (m + 2) % 12 + 1
+    year = y + age * 400
+    if month is at most 2: year += 1 end
+    return {year: year, month: month, day: left - whole(153 * m + 2, 5) + 1}
+end
+
+to weekday(n): return n + 3 - 7 * whole(n + 3, 7) end
+to week_of(n): return whole(n + 3, 7) end
+to first_day(week): return week * 7 - 3 end
+
+to month_of_week(week):
+    d = date(week * 7)
+    return d.year * 12 + d.month - 1
+end
+
+# The first week whose Thursday is in this month.
+to first_week(month): return whole(number(whole(month, 12), month % 12 + 1, 1) + 6, 7) end
+
+to day_title(n):
+    d = date(n)
+    return "{WEEKDAYS[weekday(n)]}, {d.day} {MONTHS[d.month - 1]}"
+end
+
+to week_title(week):
+    a = date(first_day(week))
+    b = date(first_day(week) + 6)
+    if a.month is b.month: return "{a.day} to {b.day} {MONTHS[b.month - 1]}" end
+    return "{a.day} {MONTHS[a.month - 1]} to {b.day} {MONTHS[b.month - 1]}"
+end
+
+to month_title(month): return "{MONTHS[month % 12]} {whole(month, 12)}" end
+
+to pair_title(pair):
+    return "{MONTHS[pair * 2 % 12]} and {MONTHS[pair * 2 % 12 + 1]} {whole(pair, 6)}"
+end
+
+to half_title(half):
+    if half % 2 is 0: return "First half of {whole(half, 2)}" end
+    return "Second half of {whole(half, 2)}"
+end
+
+example number(1970, 1, 1) is 0
+example number(2027, 1, 1) is 20819
+example from_text("2000-02-29") is 11016
+example date(11016) is {year: 2000, month: 2, day: 29}
+example day_title(20819) is "Friday, 1 January"
+example week_title(week_of(20819)) is "28 December to 3 January"
+example month_title(month_of_week(week_of(20819))) is "December 2026"
+example pair_title(2027 * 6) is "January and February 2027"
+
+test "every day there and back":
+    before = week_of(-400)
+    for each n from -400 to 40000:
+        d = date(n)
+        assert number(d.year, d.month, d.day) is n
+        if weekday(n) is 0 and n > -400: before += 1 end
+        assert week_of(n) is before
+    end
+    for each month from 2026 * 12 to 2030 * 12:
+        assert month_of_week(first_week(month)) is month
+        assert month_of_week(first_week(month) - 1) is month - 1
+    end
+end

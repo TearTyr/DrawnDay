@@ -1,0 +1,11 @@
+name = "drawnday"
+version = "0.1.0"
+entry = "main.kv"
+
+[android]
+id = "app.drawnday"
+title = "Drawnday"
+icon = "icon.png"
+icon_background = "#f6efe2"
+background = "#f6efe2"
+background_dark = "#1d1b19"

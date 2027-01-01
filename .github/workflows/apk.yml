@@ -1,0 +1,153 @@
+name: APK
+
+# Builds Drawnday with the Kravo of TearTyr/Kravo. Nothing of Android's own tools makes the
+# app; they only check it at the end.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The Kravo that this app is built with. Change it on purpose, and try the app then.
+  KRAVO: 95caf7314e41b9e47bc1a954f1a1a25b0f2360d0
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Get Kravo
+        uses: actions/checkout@v7
+        with:
+          repository: TearTyr/Kravo
+          ref: ${{ env.KRAVO }}
+          path: kravo
+          persist-credentials: false
+
+      - name: Build Kravo and its tool for apps
+        run: |
+          set -euo pipefail
+          (cd kravo && bash scripts/build.sh && ./kravo build android/apk.kv -o apk --allow-fs --allow-run)
+
+      - name: The diary counts and chooses as it should, and finds paper
+        run: |
+          set -euo pipefail
+          for f in days ideas paper diary; do ./kravo/kravo test --allow-fs "$f.kv"; done
+
+      - name: Walk through the app as a person would
+        run: |
+          set -euo pipefail
+          ./kravo/kravo build main.kv -o diary --allow-fs
+          # Only for this check; the app itself needs nothing from outside.
+          npm install --no-save --silent playwright@1.66.1
+          npx playwright install --with-deps chromium > /dev/null
+          node tests/phone.js ./diary pictures
+
+      - name: Build the app
+        env:
+          # The key of the app, as `apk key` made it. Without it, each build gets a new key, and
+          # a phone takes such a build only after the older one is removed.
+          KEY: ${{ secrets.DRAWNDAY_KEY }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/drawnday.key"
+          if [ -n "$KEY" ]; then
+            (umask 077; printf '%s\n' "$KEY" > "$key")
+          else
+            echo "::warning::There is no secret DRAWNDAY_KEY. This build has a key of its own."
+            ./kravo/apk key "$key"
+          fi
+          ./kravo/apk build . --key "$key" --kravo ./kravo/kravo -o Drawnday.apk
+          rm -f "$key"
+
+      - name: Android's tools accept it
+        run: |
+          set -euo pipefail
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --min-sdk-version 28 Drawnday.apk
+          "$tools/zipalign" -c -P 16 4 Drawnday.apk
+          "$tools/aapt2" dump badging Drawnday.apk
+
+      - name: Keep the app
+        uses: actions/upload-artifact@v7
+        with:
+          name: Drawnday
+          path: Drawnday.apk
+          if-no-files-found: error
+
+      - name: Keep the pictures of the pages
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pictures
+          path: pictures/
+          if-no-files-found: ignore
+
+  phone:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      IMAGE: system-images;android-37.0;default;x86_64
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Drawnday
+
+      - name: Start a phone
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$tools/sdkmanager" --licenses > /dev/null || true
+          "$tools/sdkmanager" "platform-tools" "emulator" "$IMAGE" > /dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$tools/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
+            -no-metrics -gpu swiftshader_indirect -memory 4096 > emulator.txt 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done' || { tail -50 emulator.txt; exit 1; }
+
+      - name: The app starts, and its program answers
+        run: |
+          set -euo pipefail
+          mkdir -p screen
+          adb install Drawnday.apk
+          adb logcat -c
+          adb shell am start -W -n app.drawnday/kravo.Screen
+          # What the page shows came from the Kravo program: the idea of the day and the goal.
+          found=
+          for i in $(seq 40); do
+            sleep 3
+            adb shell uiautomator dump /data/local/tmp/screen.xml > /dev/null 2>&1 || true
+            adb shell cat /data/local/tmp/screen.xml > screen/today.xml 2>/dev/null || true
+            if grep -q "0 of 1 drawing today" screen/today.xml; then found=yes; break; fi
+            # A slow machine: something of the phone itself does not answer. That is not ours.
+            if grep -q 'text="Wait"' screen/today.xml; then adb shell input keyevent KEYCODE_ENTER; fi
+          done
+          adb exec-out screencap -p > screen/today.png
+          adb logcat -d -v brief > screen/log.txt
+          if [ -z "$found" ]; then
+            grep -iE "kravo|drawnday|chromium|AndroidRuntime" screen/log.txt | tail -60
+            echo "The first page did not come"
+            exit 1
+          fi
+          if grep -E "FATAL EXCEPTION|Uncaught" screen/log.txt; then exit 1; fi
+
+      - name: Keep the pictures of the phone
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: phone
+          path: screen/
+          if-no-files-found: ignore
