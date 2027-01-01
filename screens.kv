@@ -732,6 +732,8 @@ to settings_page():
         rule(),
         ui.div().gap(12).children(reminding),
         rule(),
+        ui.div().gap(4).children([cursor_switch(), quiet("A ring around your finger or pen in the studio, as large as the brush.")]),
+        rule(),
         quiet("Everything stays on this phone. The app uses the network for one thing only: to see whether a newer version is there. Android's own backup may keep a copy for you."),
         newer_line(), quiet("Version {NOW.version}", 13)
     ]).gap(24).padding(28, SIDE, SIDE, SIDE)
@@ -1584,6 +1586,12 @@ to tool_strip():
     return card(wide, high, [ui.div().pad(4).children(kids)]).key("strip")
 end
 
+# A ring around the finger or the pen, as large as what it draws.
+to cursor_switch(size = 20):
+    on = NOW.d.phone.cursor
+    return switch("Show the cursor", on, when(): remember({cursor: not on}) end, size)
+end
+
 to more_card():
     c = NOW.c
     wide = math.min(236, ui.SCREEN.wide - 16)
@@ -1591,8 +1599,9 @@ to more_card():
         PEN.card = ""
         wish(wished)
     end).children([icon(name, 20, c.ink), ui.text(words).size(15).color(c.ink)]) end
-    return card(wide, 156, [ui.div().pad(8).children([
+    return card(wide, 208, [ui.div().pad(8).children([
         row("fit", "Fit to the screen", "fit"), row("mirror", "Mirror the view", "mirror"),
+        ui.div().pads(0, 12).children([cursor_switch(15)]),
         ui.div().height(44).pads(0, 12).justify("middle").line_above(c.raised).children([ui.text("{PEN.sheet[0]} × {PEN.sheet[1]}, {length of PEN.layers} of {PEN.most} layers").size(13).color(c.quiet)])
     ])], true)
 end
@@ -1849,7 +1858,7 @@ to answer(q):
     out.dark = q.dark
     if PEN.open:
         out.pen = {
-            own: own_of(PEN.kind), kind: PEN.kind, color: PEN.color, steady: PEN.steady, size: PEN.size[PEN.kind], strength: PEN.strength[PEN.kind],
+            own: own_of(PEN.kind), cursor: NOW.d.phone.cursor, kind: PEN.kind, color: PEN.color, steady: PEN.steady, size: PEN.size[PEN.kind], strength: PEN.strength[PEN.kind],
             tool: PEN.tool, twin: PEN.twin, back: PEN.back, how: {edge: PEN.edge, gaps: PEN.gaps, all: PEN.all, join: PEN.join}
         }
     end

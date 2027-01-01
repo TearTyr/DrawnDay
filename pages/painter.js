@@ -494,8 +494,9 @@ const painter = (() => {
   }
 
   // While a finger is on what the app itself draws (`below`), what stands over it goes aside,
-  // nearly out of sight, so that nothing is ever in the way of a line. It comes back a moment after the finger has gone.
-  let away = 0, on_below = 0, back_at = 0, stepped = 0
+  // nearly out of sight, so that nothing is ever in the way of a line. After a line it comes back a moment
+  // after the finger has gone, as another line may follow; after two fingers, which moved the sheet, at once.
+  let away = 0, on_below = 0, back_at = 0, stepped = 0, most_below = 0
   function step_aside(now) {
     const to = on_below > 0 || now < back_at ? 1 : 0
     const by = Math.min(50, now - stepped) / 160
@@ -510,7 +511,8 @@ const painter = (() => {
   const on_sheet = event => {
     on_below += event.type === "pointerdown" ? 1 : -1
     if (on_below < 0) on_below = 0
-    if (on_below === 0) back_at = performance.now() + 450
+    if (event.type === "pointerdown") most_below = on_below === 1 ? 1 : Math.max(most_below, on_below)
+    if (on_below === 0) back_at = most_below > 1 ? 0 : performance.now() + 250
     stepped = performance.now()
     wake()
   }
@@ -623,6 +625,14 @@ const painter = (() => {
     }
     return null
   }
+  // After the sheet was moved, what comes back can be pressed before it is all there.
+  function find_back(x, y) {
+    const was = away
+    if (on_below === 0 && most_below > 1) away = 0
+    const found = find(x, y)
+    if (!found) away = was
+    return found
+  }
   // The groups under a point that can scroll this way, the innermost first.
   function scrollers(x, y, way) {
     const places = stand(frame, performance.now()), out = []
@@ -654,7 +664,7 @@ const painter = (() => {
   const on_hole = event => event.target !== below && below.contains(event.target)
   addEventListener("pointerdown", event => {
     if (!frame || finger) return
-    const { clientX: x, clientY: y } = event, found = find(x, y)
+    const { clientX: x, clientY: y } = event, found = find_back(x, y)
     // What lies over the sheet of the studio keeps the finger for itself.
     if (on_hole(event)) {
       if (!found) {

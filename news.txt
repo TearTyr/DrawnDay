@@ -1,4 +1,2 @@
-Your diary is never left half written any more, even when the phone goes off while it saves
-If the diary is ever damaged, your drawings come back to their days, and the damaged file is kept
-The same for your own brushes: a damaged file is never written over
-Pages answer faster
+The buttons of the studio answer at once after you move or zoom the sheet, and come back faster after a line
+New: a cursor, a ring as large as your brush. Switch it on under ··· in the studio, or under Settings

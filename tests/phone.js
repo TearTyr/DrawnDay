@@ -311,6 +311,59 @@ async function walk() {
   await page.mouse.up()
   await press("Undo")
   check("and come back", await soon(true))
+  // Two fingers move the sheet. At once after that the symbols can be pressed, and nothing is drawn through them.
+  {
+    const touches = await phone.newCDPSession(page), touch = (type, ...points) => touches.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) })
+    const sheet = () => page.evaluate(() => studio.desk.firstChild.toDataURL()), was = await sheet()
+    await touch("touchStart", [120, 300])
+    await touch("touchStart", [120, 300], [260, 300])
+    for (let i = 1; i < 12; i++) {
+      await touch("touchMove", [120 - i, 300], [260 + i, 300])
+      await page.waitForTimeout(25)
+    }
+    check("they go aside while the sheet is moved", !await over())
+    // The tap comes in the same moment in which the last finger goes, so that no slow computer hides a wait.
+    await page.evaluate(([x, y]) => {
+      let many = 2
+      const tap = () => {
+        if (--many) return
+        removeEventListener("pointerup", tap)
+        for (const type of ["pointerdown", "pointerup"]) document.elementFromPoint(x, y).dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 77, pointerType: "touch", bubbles: true }))
+      }
+      addEventListener("pointerup", tap)
+    }, middle)
+    await touch("touchEnd")
+    check("and can be pressed at once after that", await shows("Close the card"))
+    check("and nothing is drawn through them", await sheet() === was)
+    await press("Close the card")
+    await press("More")
+    await press("Fit to the screen")
+    // The ring around the finger.
+    const ring = () => page.evaluate(() => {
+      const c = studio.desk.lastChild, b = c.getBoundingClientRect()
+      return c.style.display === "none" ? null : [b.x + b.width / 2, b.y + b.height / 2, b.width].map(Math.round)
+    })
+    await touch("touchStart", [150, 300])
+    check("there is no cursor", await ring() === null)
+    await touch("touchEnd")
+    await press("Undo")
+    await press("More")
+    await press("Show the cursor")
+    await shot("4-cursor-switch")
+    await press("Close the card")
+    await touch("touchStart", [150, 300])
+    await touch("touchMove", [170, 320])
+    const at = await ring(), size = await page.evaluate(() => 28 * studio.desk.firstChild.getBoundingClientRect().width / 1500)
+    check("the cursor is around the finger, as large as the brush: " + at, at && at[0] === 170 && at[1] === 320 && Math.abs(at[2] - size) < 1.5)
+    await shot("4-cursor")
+    await touch("touchEnd")
+    check("and goes with it", await ring() === null)
+    await press("Undo")
+    check("the cursor is remembered", (await state()).phone.cursor === true)
+    await press("More")
+    await press("Show the cursor")
+    await press("Close the card")
+  }
   await shot("4-studio")
   const dark = () => page.evaluate(() => {
     const d = studio.desk.firstChild.getContext("2d").getImageData(0, 0, 1500, 2000).data

@@ -49,10 +49,14 @@ const studio = (() => {
   // shortcut: each layer is kept whole, about 400 MB at most; in tiles when that is too few layers.
   const most = () => Math.max(2, Math.min(50, Math.floor(4e8 / (WIDTH * HEIGHT * 4)) - 4))
   const desk = document.createElement("div"), sheet = document.createElement("canvas"), lines = document.createElement("canvas")
-  desk.append(sheet, lines)
+  // The ring around the finger or the pen, as large as what it draws; only when it is switched on.
+  const cursor = document.createElement("div")
+  let with_cursor = false
+  desk.append(sheet, lines, cursor)
   Object.assign(desk.style, { position: "absolute", inset: 0, touchAction: "none" })
   Object.assign(sheet.style, { position: "absolute", left: 0, top: 0, transformOrigin: "0 0", background: PAPER })
   Object.assign(lines.style, { position: "absolute", left: 0, top: 0, pointerEvents: "none", display: "none" })
+  Object.assign(cursor.style, { position: "absolute", left: 0, top: 0, boxSizing: "border-box", borderRadius: "50%", border: "1.5px solid #1a1014", boxShadow: "0 0 0 1.5px #ffffffc0, inset 0 0 0 1.5px #ffffffc0", pointerEvents: "none", display: "none" })
   const shown = sheet.getContext("2d")
 
   // --- what is seen ---
@@ -1063,6 +1067,18 @@ const studio = (() => {
     if (drawing?.id === event.pointerId) end()
   }
 
+  // A pen also shows it while it hovers. Two fingers move the sheet, and a hand beside the pen does nothing.
+  function show_cursor(event) {
+    const gone = event.type === "pointerup" || event.type === "pointercancel" || event.type === "pointerleave"
+    const on = with_cursor && ready && !gone && !tool && !dropping && (event.pointerType !== "touch" || fingers.size === 1 && !pen_seen)
+    cursor.style.display = on ? "" : "none"
+    if (!on) return
+    const home = desk.getBoundingClientRect(), size = Math.max(6, KINDS[kind].size * view.s)
+    cursor.style.width = cursor.style.height = size + "px"
+    cursor.style.transform = `translate(${event.clientX - home.left - size / 2}px, ${event.clientY - home.top - size / 2}px)`
+  }
+  for (const what of ["pointerdown", "pointermove", "pointerup", "pointercancel", "pointerleave"]) desk.addEventListener(what, show_cursor)
+
   // What the program shows of it.
   const said = () => say({
     undo: past.length > 0, redo: future.length > 0, chosen: Boolean(chosen), at, most: most(), sheet: [WIDTH, HEIGHT],
@@ -1181,6 +1197,8 @@ const studio = (() => {
   // Which pen is in the hand.
   let next_pen = null
   function take(pen) {
+    with_cursor = pen.cursor
+    if (!with_cursor) cursor.style.display = "none"
     // A stroke ends with the tool that it began with.
     if (drawing) {
       next_pen = pen
