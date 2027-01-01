@@ -1,2 +1,1 @@
-New: a backup. Under Settings, one file takes every drawing with its layers, your diary and your brushes, and Restore brings them back. It only adds what is missing
-New: save a copy of one drawing to your phone, as a picture or with its layers. Open the drawing and touch Save a copy
+Fixed: on the first page after installing, the button for more shows a plus again
