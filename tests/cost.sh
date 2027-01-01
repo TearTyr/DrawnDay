@@ -17,18 +17,19 @@ running() {
 }
 memory_of() { local sum=0 p; for p in $(running "$1"); do sum=$((sum + $(adb shell cat /proc/"$p"/smaps_rollup | awk '/^Pss:/ {print $2}'))); done; echo $((sum / 1024)); }
 worked() { local sum=0 p; for p in $(running "$1"); do sum=$((sum + $(adb shell cat /proc/"$p"/stat | sed 's/.*) //' | awk '{print $12 + $13}'))); done; echo $sum; }
-# How many thousandths of a second until the green drawing of the diary is on the screen.
+# How many thousandths of a second until the newest drawing of the diary, green or blue, is on the screen.
 until_seen() {
   local begun=$(date +%s%3N)
   adb shell am start -n "$1/kravo.Screen" > /dev/null
-  for _ in $(seq 100); do
+  for _ in $(seq 30); do
     adb exec-out screencap > screen/now.raw
     if python3 - <<'PY'
 import struct, sys
 data = open("screen/now.raw", "rb").read()
 wide, high = struct.unpack("<2I", data[:8])
-green = sum(data[16 + 4 * i:19 + 4 * i] == b"\x14\xb4\x5a" or all(abs(a - b) < 9 for a, b in zip(data[16 + 4 * i:19 + 4 * i], (20, 180, 90))) for i in range(0, wide * high, 997))
-sys.exit(green * 997 < wide * high * 0.1)
+near = lambda dot, color: all(abs(a - b) < 9 for a, b in zip(dot, color))
+dots = [data[16 + 4 * i:19 + 4 * i] for i in range(0, wide * high, 997)]
+sys.exit(max(sum(near(d, c) for d in dots) for c in ((20, 180, 90), (30, 90, 220))) < len(dots) * 0.1)
 PY
     then echo $(($(date +%s%3N) - begun)); return 0; fi
   done
