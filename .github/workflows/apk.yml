@@ -133,7 +133,7 @@ jobs:
           # What is on the screen was described by the Kravo program, and drawn on the graphics
           # card. First it asks for a goal; "Start" leads to the day.
           find_words() {
-            for i in $(seq 40); do
+            for i in $(seq "${2:-40}"); do
               sleep 3
               adb shell uiautomator dump /data/local/tmp/screen.xml > /dev/null 2>&1 || true
               adb shell cat /data/local/tmp/screen.xml > screen/words.xml 2>/dev/null || true
@@ -146,17 +146,22 @@ jobs:
           found=
           if find_words "How much each day"; then
             adb exec-out screencap -p > screen/first.png
-            # The middle of the button "Start".
-            place=$(grep -oE '(text|content-desc)="Start"[^>]*bounds="[^"]*"' screen/words.xml | grep -oE '[0-9]+' | tail -4 | paste -sd' ')
-            read -r left top right low <<< "$place"
-            adb shell input tap $(((left + right) / 2)) $(((top + low) / 2))
-            if find_words "0 of 1 drawing today"; then found=yes; fi
+            # A window of the slow machine itself can swallow a press, so up to three.
+            for press in 1 2 3; do
+              # The middle of the button "Start".
+              place=$(grep -oE '(text|content-desc)="Start"[^>]*bounds="[^"]*"' screen/words.xml | grep -oE '[0-9]+' | tail -4 | paste -sd' ') || break
+              read -r left top right low <<< "$place"
+              adb shell input tap $(((left + right) / 2)) $(((top + low) / 2))
+              echo "Pressed Start, time $press"
+              if find_words "0 of 1 drawing today" 15; then found=yes; break; fi
+            done
           fi
           adb exec-out screencap -p > screen/today.png
           adb logcat -d -v brief > screen/log.txt
           if [ -z "$found" ]; then
             grep -iE "kravo|drawnday|chromium|AndroidRuntime" screen/log.txt | tail -60
-            echo "The first page did not come"
+            echo "The day did not come. This is on the screen:"
+            grep -oE '(text|content-desc)="[^"]+"[^>]*bounds="[^"]*"' screen/words.xml | sed -E 's/(resource-id|class|package|checkable|checked|clickable|enabled|focusable|focused|scrollable|long-clickable|password|selected)="[^"]*" ?//g' || true
             exit 1
           fi
           # Errors of this app and its page; Android has some of its own in the log.
