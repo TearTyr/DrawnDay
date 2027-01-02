@@ -40,8 +40,23 @@ PY
   echo never
   echo "The drawing of $1 was never on the screen" >&2
 }
-echo "| | until the drawing is seen, ms (five times) | memory, MB | work in 20 still seconds, ms | and in 10 later, ms | size of the APK, KB |"
-echo "|---|---|---|---|---|---|"
+# Eight times from one page to another, one and a half seconds apart: the work for each, in
+# milliseconds, and for the log how long the pictures stood that reached the screen.
+switches() {
+  local before after at
+  adb shell input tap 665 2210; sleep 4; adb shell input tap 155 2210; sleep 6
+  before=$(worked "$1")
+  adb shell 'for i in 1 2 3 4; do input tap 665 2210; sleep 1.5; input tap 155 2210; sleep 1.5; done'
+  after=$(worked "$1")
+  adb exec-out screencap -p > "screen/switched-$1.png"
+  # Android keeps when the last 127 pictures of each layer reached the glass.
+  adb shell dumpsys SurfaceFlinger --list | tr -d '\r' | grep -F "$1/" | sed 's/^RequestedLayerState{//; s/ parentId.*//; s/}$//' | sort -u | while read -r at; do
+    adb shell "dumpsys SurfaceFlinger --latency '$at'" < /dev/null | tr -d '\r' | awk -v n="$at" 'NR > 1 && $2 > 0 && $2 < 9e18 {t[++c] = $2 / 1e6} END {if (c > 9) {s = "pictures of " n ": " c ", ms between them:"; for (i = 2; i <= c; i++) s = s " " int(t[i] - t[i-1]); print s}}' >&2
+  done || true
+  echo $(((after - before) * 10 / 8))
+}
+echo "| | until the drawing is seen, ms (five times) | memory, MB | work in 20 still seconds, ms | and in 10 later, ms | work for one switch of the page, ms | size of the APK, KB |"
+echo "|---|---|---|---|---|---|---|"
 for app in app.drawnday app.drawnday.next; do
   starts=
   for _ in 1 2 3 4 5; do
@@ -58,8 +73,9 @@ for app in app.drawnday app.drawnday.next; do
   # The ground of the one without a page comes to rest when nobody touches it for a while.
   sleep 6; rest=$(worked $app); sleep 10; rested=$(worked $app)
   adb exec-out screencap -p > "screen/cost-$app.png"
+  switched=$(switches $app)
   file=next.apk; [ $app = app.drawnday ] && file=$1
-  echo "| $app |$starts | $memory | $(((after - before) * 10)) | $(((rested - rest) * 10)) | $(($(stat -c %s "$file") / 1024)) |"
+  echo "| $app |$starts | $memory | $(((after - before) * 10)) | $(((rested - rest) * 10)) | $switched | $(($(stat -c %s "$file") / 1024)) |"
   adb shell am force-stop $app
 done
 rm -f screen/now.raw screen/threads-*.txt
