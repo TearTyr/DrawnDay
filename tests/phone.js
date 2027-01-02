@@ -753,7 +753,7 @@ async function walk() {
   check("put back", await near(900, 600) === "59 120 181")
   await use("Wand")
   await pull([1200, 500])
-  for (let i = 0; i < 40 && !await shows("Let go"); i++) await page.waitForTimeout(50)
+  for (let i = 0; i < 200 && !await shows("Let go"); i++) await page.waitForTimeout(50)
   await take_color("#2f7d6d")
   await use("Gradient")
   await pull([1000, 500], [1400, 500])
@@ -912,10 +912,10 @@ async function walk() {
   await shot("7-tune")
   // Out, and in again: nothing may be lost.
   await press("Share Star")
-  for (let i = 0; i < 40 && !await page.evaluate(() => localStorage.shared); i++) await page.waitForTimeout(50)
+  for (let i = 0; i < 200 && !await page.evaluate(() => localStorage.shared); i++) await page.waitForTimeout(50)
   check("it is given to other programs", await page.evaluate(() => localStorage.shared) === "Star.prbr application/octet-stream")
   await put("Star.prbr", fs.readFileSync(path.join(home, "saved/Star.prbr")))
-  for (let i = 0; i < 40 && (await list()).length < 4; i++) await page.waitForTimeout(50)
+  for (let i = 0; i < 200 && (await list()).length < 4; i++) await page.waitForTimeout(50)
   const all = await list(), [first, last] = [all[0], all.at(-1)]
   for (const k of ["id", "tip"]) delete first[k], delete last[k]
   check("and comes back as it was", JSON.stringify(Object.entries(first).sort()) === JSON.stringify(Object.entries(last).sort()))

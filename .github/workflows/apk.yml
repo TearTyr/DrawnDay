@@ -59,10 +59,13 @@ jobs:
           # Only for this check; the app itself needs nothing from outside.
           npm install --no-save --silent playwright@1.66.1
           npx playwright install --with-deps chromium > /dev/null
-          for part in looks layers brushes tools backup; do node tests/phone.js ./diary pictures $part > $part.txt 2>&1 || echo "exit 1" >> $part.txt & done
+          # Three at a time: with six, the machine was so busy that what takes 60 ms took seconds.
+          for some in "looks layers brushes" "tools backup"; do
+            for part in $some; do node tests/phone.js ./diary pictures $part > $part.txt 2>&1 || echo "exit 1" >> $part.txt & done
+            wait
+          done
           good=yes
           node tests/phone.js ./diary pictures || good=
-          wait
           cat looks.txt layers.txt brushes.txt tools.txt backup.txt
           [ -n "$good" ] && ! grep -q "^exit 1" looks.txt layers.txt brushes.txt tools.txt backup.txt
 
