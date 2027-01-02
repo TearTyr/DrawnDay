@@ -10,23 +10,35 @@ use "../kgp/surface.kv"
 use "../kgp/stage.kv"
 use "../screens.kv"
 use "../backup.kv"
+use "../look.kv"
+use "./intro.kv"
 
 const NOT_YET = "This is not in the new app yet. The Drawnday that you have can do it."
 const LATER = ["studio", "brush_import", "brush_share"]
 const BROKEN = "This file is damaged, or no backup of Drawnday."
 const MOST = 2000                       # dots of the longer side of a photo
 
-to fresh(): return {phone: none, dark: true, begun: false, goes_back: false, photo: "", way: "photo", field: "", kept: "", drawings: 0, back: none} end
+to fresh(): return {phone: none, dark: true, begun: false, goes_back: false, photo: "", way: "photo", field: "", kept: "", drawings: 0, back: none, stage: none, frames: 0, time: 0, play: none, ground: [], ground_of: none} end
 
 # What the screens want to know with every event.
 to told(now, event, time):
     p = surface.calendar(now.phone.said, time)
     q = {airy: true, wide: ui.SCREEN.wide, high: ui.SCREEN.high, edges: ui.SCREEN.edges, text: math.min(1.6, math.max(0.8, p.text)), dark: now.dark, today: p.today, tomorrow: p.tomorrow, time: p.time, may_notify: p.may_notify}
+    q.still = p.still
+    of = [ui.SCREEN.wide, ui.SCREEN.high, now.dark]
+    if now.ground_of is not of:
+        now.ground = intro.ground(of[0], of[1], look.colors(now.dark))
+        now.ground_of = of
+    end
+    q.behind = now.ground
+    q.afresh = now.play is not none and now.play.over is false
     for each name in event: q[name] = event[name] end
     return q
 end
 
 to answer(now, event, time):
+    now.time = time
+    now.frames += 1
     if event.do is "start":
         now.dark = event.dark
         # A turned phone, or another light: nothing begins anew.
@@ -48,6 +60,7 @@ end
 
 to framed(now, f, time):
     f.asks = []
+    now.stage.calm = f.calm
     for each w in f.wishes:
         if w[0] is in LATER:
             screens.PEN.open = false
@@ -69,6 +82,7 @@ to wished(now, name, value, time):
     match name:
         "camera" -> return [["photo", true, MOST]]
         "file" -> return [["photo", false, MOST]]
+        "intro" -> now.play = {begun: none, over: false, frames: -1, p: none, seen: 0}
         "browse" -> return [["browse", value]]
         "remind" -> return [["remind", value[0], json.stringify(value[1])]]
         "forget" -> return [["forget", value]]
@@ -155,28 +169,110 @@ to event_of(now, what, words):
     return none
 end
 
+# --- the opening ---
+
+# What of the first page the intro turns into (intro.places).
+to found(frame):
+    home = {word: none, edge: none, goal: none}
+    for each g in frame.groups:
+        if g.key.starts_with("word ") and g.last > g.first:
+            i = frame.items[g.first]
+            home.word = {x: i.x, y: i.y, size: i.size, words: i.words}
+        end
+        if g.key is "edge": home.edge = frame.items[g.first].points end
+        if g.key is "goal": home.goal = [g.box[0], g.box[1], g.box[2]] end
+    end
+    return home
+end
+
+# These the intro draws itself, until it is over.
+to is_its(key): return key is "edge" or key is "goal" or key.starts_with("word ") or key.starts_with("behind ") end
+
+to opening(now, draw, time, work):
+    play = now.play
+    if play is none: return draw(time, work) end
+    # The first picture may take long. The clock begins with the second.
+    play.seen += 1
+    if play.begun is none or play.seen is 2 and not play.over: play.begun = time end
+    t = time - play.begun
+    frame = now.stage.frame
+    if play.frames is not now.frames:
+        play.frames = now.frames
+        play.p = intro.places(now.stage.wide, now.stage.high, look.colors(now.dark), found(frame))
+        play.soon = frame.items
+    end
+    if t >= intro.DONE:
+        now.play = none
+        return draw(time, work)
+    end
+    if t >= intro.HAND and not play.over:
+        play.over = true
+        now.stage.again(play.begun + intro.HAND)
+    end
+    out = draw(time, 0)
+    seen = intro.picture(play.p, t)
+    layers = []
+    if t >= intro.HAND:
+        # Its ground lies on that of the page, and under everything else.
+        page = out.frame.layers[-1]
+        first = length of page.items
+        last_ = 0
+        for each i from 0 to length of frame.groups - 1:
+            g = frame.groups[i]
+            if is_its(g.key): page.places[i].o = 0 end
+            if g.key.starts_with("behind "):
+                first = math.min(first, g.first)
+                last_ = math.max(last_, g.last)
+            end
+        end
+        layers.add({items: page.items.slice(0, first), places: page.places, touched: page.touched})
+        layers.add(seen.back)
+        if last_ > 0: layers.add({items: page.items.slice(last_), places: page.places, touched: page.touched}) end
+    end
+    for each one in seen.layers: layers.add(one) end
+    out.frame = {layers: layers}
+    out.effects = seen.effects
+    out.bars = seen.bars
+    out.moving = true
+    out.wake = none
+    if play.has("soon"):
+        out.soon = play.soon
+        play.remove("soon")
+    end
+    return out
+end
+
 to begin():
     now = fresh()
     app = stage.app(when(event, time): return answer(now, event, time) end)
-    last = {time: 0}
+    now.stage = app.stage
     app.folder = "saved/"
     app.phone = when(p):
         now.phone = p
-        last.time = p.said.up
-        app.stage.calm = p.still
+        now.time = p.said.up
     end
-    app.clock = when(time):
-        last.time = time
-        app.tell({do: "tick"}, time)
+    draw = app.draw
+    touch = app.touch
+    app.draw = when(time, work): return opening(now, draw, time, work) end
+    app.touch = when(what, x, y, time):
+        play = now.play
+        if play is not none and not play.over:
+            # Who touches it has seen enough: it goes on with its end.
+            if what is 0: play.begun = time - intro.HAND end
+            return none
+        end
+        frames = now.frames
+        touch(what, x, y, time)
+        if now.frames is not frames and play is not none and now.play.begun is play.begun: now.play = none end
     end
     app.here = when(time):
-        last.time = time
+        now.time = time
         if now.begun: app.tell({do: "tick"}, time) end
     end
     app.told = when(what, words, good):
         event = none
         if not good: event = {do: "trouble", words: words} else: event = event_of(now, what, words) end
-        if event is not none: app.tell(event, last.time) end
+        if event is not none: app.tell(event, now.time) end
     end
     return app
 end

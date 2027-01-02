@@ -154,6 +154,36 @@ adb exec-out screencap -p > screen/13-restored.png
 adb shell cat $home/diary.json | grep -q lighthouse || fail "The words did not come back"
 echo "Everything came back from the backup, unchanged."
 
+# The opening, which has not played today, and where it ends; then the same start with motion
+# graphics switched off, where nothing may move.
+begin_with() {
+  adb shell am force-stop $app
+  echo '{"drawings":[],"phone":{"welcomed":true,'"$1"'}}' > begin.json
+  adb push begin.json $home/diary.json > /dev/null
+  adb shell "chown $owner $home/diary.json; restorecon $home/diary.json"
+}
+begin_with '"motion":true'
+adb shell "am start -n $app/kravo.Screen > /dev/null; for i in 1 2 3 4 5 6 7 8 9; do screencap -p /data/local/tmp/o\$i.png; done"
+for i in 1 2 3 4 5 6 7 8 9; do adb exec-out cat /data/local/tmp/o$i.png > screen/14-opening$i.png; done
+sleep 8
+adb exec-out screencap -p > screen/15-opened.png
+adb shell cat $home/diary.json | grep -q "\"intro\":\"$day\"" || fail "The diary does not know that the opening has played"
+begin_with '"motion":false'
+adb shell am start -W -n $app/kravo.Screen > /dev/null
+still=
+for i in 1 2 3 4 5; do
+  sleep 3
+  adb exec-out screencap > screen/now.raw
+  sleep 2
+  adb exec-out screencap > screen/next.raw
+  # Without the bar at the top, where the clock runs.
+  if python3 -c 'a, b = (open("screen/" + n + ".raw", "rb").read()[16 + 1080 * 4 * 140:] for n in ("now", "next")); raise SystemExit(a != b or len(set(a[::4001])) < 3)'; then still=yes; break; fi
+  wait_away
+done
+adb exec-out screencap -p > screen/16-still.png
+rm -f screen/next.raw
+[ -n "$still" ] || fail "Something moves although motion graphics are off"
+
 if adb logcat -d -v brief | grep -E "AndroidRuntime.*Process: app\.drawnday|the surface cannot|E/kravo"; then exit 1; fi
 rm -f screen/now.raw
 echo "The diary works without a page."

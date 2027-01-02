@@ -48,14 +48,18 @@ checks that words can be read on what lies below them (WCAG: 4.5 to 1, and 7 to 
 
 ## The new look (`native/`)
 
-The same pages with less on them, after the intro of KGP. `NOW.airy` in `screens.kv` turns it on; the released app
+The same pages with less on them, like a printed art magazine that moves. `NOW.airy` in `screens.kv` turns it on; the released app
 does not have it yet.
 
-- **One thin pen.** Titles and buttons stand in the capitals of `kgp/pen.kv`. Whole sentences stay in a font that reads well.
+- **Instrument Sans, and only that** (Open Font License). 400 for sentences, 500 for labels and the ways, 600 for headings, 700 seldom. Ordinary writing in place of capitals, and no widened letters: size and weight say what matters.
 - **Lines and brackets in place of filled shapes.** What is to be pressed first stands in brackets. The leaning edge stays where a drawing is.
 - **Each way says what it does** in a small line below its name, so that a newcomer needs no help.
 - **Red still means now:** the goal as it fills, and today.
 - **A turned phone is a page of its own:** the places to go to stand on the left, the day and its drawing beside them, and what can be done on the right.
+- **The opening** (`native/intro.kv`, 3.2 seconds, once a day): a hit, cut strips of very large letters, a blue room with tubes of light, the name. Then the name becomes the page: "day" flies into the end of today's weekday, a tube of light becomes the edge of the drawing, the drawn line becomes the line of the goal, and the rest breaks away, all within 0.6 seconds. Its last picture is the ground of every page. A touch leads there at once.
+- **Between pages** one narrow blade runs ahead, the heading comes out of a mask, and after 0.34 seconds (back: 0.28) all is there. Everything can be touched from the first moment.
+- **The ground drifts**, so slowly that nobody sees it move, and rests when the phone lies still.
+- **Motion graphics** is a switch in the settings, and a phone that asks for less movement is obeyed. Without them there is no opening, no blade and no drift; pages are there at once, and what is pressed still answers.
 
 ## How a screen is made
 

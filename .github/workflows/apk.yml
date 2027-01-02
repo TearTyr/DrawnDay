@@ -13,7 +13,7 @@ env:
   # The Kravo that this app is built with. Change it on purpose, and try the app then.
   KRAVO: acee872724e1d495a3f6e53cf2b4173e63dcf539
   # And the KGP that its screens are written with: layout, and the reader for brushes.
-  KGP: 2e02fb436d77abfb254eab963c0dd7aeec33d46a14eceeb5c4a1388fca52a3eb
+  KGP: 0841080d4856bc3cd31034d3b994ca37cb09a33a71d05c76a552666baefa20e9
 
 jobs:
   apk:

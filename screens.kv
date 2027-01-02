@@ -13,14 +13,16 @@ use "./days.kv"
 
 const SIDE = 24
 const NOW = {
-    view: "intro", motion: "cut", over: none, first: true,
+    view: "intro", motion: "cut", follow: "follow", over: none, first: true,
     week: none, month: none,            # other times than the present ones
     sure: "",                           # what was touched once and asks for a second touch
     trouble: "", trouble_until: 0,
     typing: "",
     photo: {words: "", clean: true, way: "photo"},
-    # Thin letters and lines, as in the intro; only without a page so far (native/main.kv).
+    # One family of letters, thin lines and much room; only without a page so far (native/main.kv).
     airy: false,
+    # Nodes that lie on the ground of each page, and whether the phone asks for no movement.
+    behind: [], still: false, replay: false,
     dark: true, today: "", time: 0, tomorrow: 0, may_notify: true,
     opened: "", intro_until: 0, turn: none, arriving: false, hero: "", wishes: [], actions: {}, slide_begins: false, newer: none, version: "", d: none, d_of: "", c: {}
 }
@@ -76,13 +78,14 @@ to remember(new): change({what: "phone", set: new}) end
 to body(words): return ui.text(words).color(NOW.c.ink) end
 to quiet(words, size = 14): return ui.text(words).size(size).color(NOW.c.quiet) end
 to title(words, size = 20):
-    if NOW.airy: return capitals(words, size * 0.72) end
+    if NOW.airy: return ui.text(words).font("title").size(size * 0.9).color(NOW.c.ink) end
     return ui.text(words).font("title").size(size).color(NOW.c.ink)
 end
 
-# --- the airy look: one thin pen, thin lines, and brackets around what matters ---
+# --- the airy look: one family of letters, thin lines, and brackets around what matters ---
 
-to capitals(words, size = 14, color = none): return ui.text(words.upper()).font("signal").size(size).color(color otherwise NOW.c.ink) end
+# What names something or can be pressed: a little stronger than what is only read.
+to small(words, size = 15, color = none): return ui.text(words).font("label").size(size).color(color otherwise NOW.c.ink) end
 to hairline(color = none): return ui.div().bg(color otherwise NOW.c.ink) end
 
 # One half of a pair of brackets, as high as what it stands beside.
@@ -107,13 +110,13 @@ end
 
 # Words that can be pressed.
 to plain(words, action, color = none):
-    if NOW.airy: return ui.div().at_least(48).justify("middle").children([capitals(words, 13, color)]).on_press(action) end
+    if NOW.airy: return ui.div().at_least(48).justify("middle").children([small(words, 15, color)]).on_press(action) end
     return ui.div().at_least(48).justify("middle").children([ui.text(words).color(color otherwise NOW.c.ink)]).on_press(action)
 end
 
 # The one filled button of a page: a cut piece.
 to solid(words, action):
-    if NOW.airy: return bracketed(ui.div().at_least(50).pads(8, 26).justify("middle").on_press(action).children([capitals(words, 14).centered()])) end
+    if NOW.airy: return bracketed(ui.div().at_least(50).pads(8, 26).justify("middle").on_press(action).children([small(words, 16).centered()])) end
     return ui.div().at_least(50).pads(8, 30).justify("middle").cut().bg(NOW.c.ink).on_press(action).children([
         ui.text(words).font("strong").color(NOW.c.ground).centered()
     ])
@@ -216,7 +219,7 @@ to choices(name, list, now_, action):
         if NOW.airy:
             if on: mark = hairline(NOW.c.ink).key("mark {name}").glide().absolute(0, none, 0, 6).height(1.5) end
             return ui.div().at_least(48).justify("middle").chosen(on).on_press(when(): action(pair[0]) end).children([
-                capitals(pair[1], 13.5, ui.pick(on, NOW.c.ink, NOW.c.quiet)), mark
+                small(pair[1], 15, ui.pick(on, NOW.c.ink, NOW.c.quiet)), mark
             ])
         end
         if on: mark = ui.div().key("mark {name}").glide().absolute(0, none, 0, 2).height(5).cut().bg(NOW.c.ink) end
@@ -232,7 +235,7 @@ to pieces(list):
     if NOW.airy:
         return ui.div().row().gap(8).children(list.map(when(p):
             return ui.div().grow().height(48).justify("middle").label(p[1]).chosen(p[2]).on_press(p[3]).children([
-                capitals(p[0], 16, ui.pick(p[2], c.ink, c.quiet)).centered(),
+                small(p[0], 16, ui.pick(p[2], c.ink, c.quiet)).centered(),
                 hairline(ui.pick(p[2], c.ink, c.line)).absolute(0, none, 0, 3).height(ui.pick(p[2], 2, 1))
             ])
         end))
@@ -280,12 +283,10 @@ to section(kids): return ui.div().pads(0, SIDE).children(kids) end
 
 # Very large words, the loudest thing of a page.
 to loud(words, size, color = none):
-    if NOW.airy: return ui.text(words.upper()).font("hair").size(size * 0.8 / ui.SCREEN.text).color(color otherwise NOW.c.ink) end
     return ui.text(words).font("loud").size(size / ui.SCREEN.text).color(color otherwise NOW.c.ink)
 end
 # As large as the room allows, whatever the phone's size for letters is.
 to loud_size(words, size, room):
-    if NOW.airy: return math.min(size, room / ui.width_of(words, "hair", 1) / 0.8) end
     return math.min(size, room / ui.width_of(words, "loud", 1))
 end
 
@@ -294,7 +295,7 @@ end
 # below), paper (the slab is paper, and the word turns dark in it), font.
 to split(word, o):
     c = NOW.c
-    if NOW.airy: return [ui.text(word.upper()).font("hair").size(o.size / ui.SCREEN.text).color(c.ink).absolute(o.x, o.y).width(900)] end
+    if NOW.airy: return [ui.text(word).font("loud").size(o.size / ui.SCREEN.text).color(c.ink).absolute(o.x, o.y).width(900)] end
     lean = ui.SCREEN.lean
     slab = o.slab
     part = o.get("part", 0)
@@ -317,13 +318,21 @@ to split(word, o):
     return [piece(slab[3], c.raised, none, 0), plain_, full]
 end
 
+# The word of a page, in the airy look. It comes up out of the line that it stands on.
+to heading(word, size):
+    # The first letter shall stand on the same line as everything below it, without its own room.
+    return ui.div().height(size * 1.24).mask(false, false).key("head {word}").children([
+        ui.text(word).font("loud").size(size / ui.SCREEN.text).color(NOW.c.ink).absolute(SIDE - size * 0.06, size * 0.1).width(900).key("word {word}").enter("word")
+    ])
+end
+
 # The head of a page: its word and the slab. `part` is how much of it is done.
 to banner(word, spoken, o, more = none):
     wide = page_wide()
     if NOW.airy:
-        size_ = math.min(92, (wide - SIDE * 2 - 104) / ui.width_of(word, "hair", 1))
+        size_ = math.min(76, (wide - SIDE * 2 - 100) / ui.width_of(word, "loud", 1))
         return ui.div().height(104).label(spoken).children([
-            ui.div().absolute(SIDE - size_ * 0.09, 46 - size_ * 0.6).width(900).key("word {word}").enter("rise").children([ui.text(word).font("hair").size(size_ / ui.SCREEN.text).color(NOW.c.ink)]),
+            heading(word, size_).absolute(0, 44 - size_ * 0.6).width(wide),
             ui.div().absolute(SIDE, none, SIDE, 0).children([measure(o.get("part", 0), o.key)]), more
         ])
     end
@@ -355,7 +364,9 @@ to go(view):
     if view is NOW.view: return none end
     order = {}
     for each i from 0 to length of VIEWS - 1: order[VIEWS[i]] = i end
-    NOW.motion = ui.pick(order.get(view, 0) < order.get(NOW.view, -1), "cut_back", "cut")
+    back_ = order.get(view, 0) < order.get(NOW.view, -1)
+    NOW.motion = ui.pick(back_, "cut_back", "cut")
+    NOW.follow = ui.pick(back_, "follow_back", "follow")
     NOW.view = view
     NOW.arriving = true
     NOW.turn = none
@@ -411,11 +422,12 @@ to airy_home():
     last_one = ""
     if d.names is not empty: last_one = d.names[-1] end
     names = d.title.split(", ")
-    word = names[0].upper()
-    size = (room - SIDE * 2) / ui.width_of(word, "hair", 1) * 1.02
-    size = math.min(size, 96)
+    word = names[0]
+    size = math.min((room - SIDE * 2) / ui.width_of(word, "loud", 1) * 1.02, 104)
     unit = d.goal.kind.slice(0, -1)
     part = math.min(1, d.done / d.goal.many)
+
+    so_far = "{d.done} of {many(d.goal.many, unit)} today"
 
     # The sheet of the day, with a leaning edge and one thin line before it.
     tall = ui.pick(lying, math.max(150, ui.SCREEN.high - 218), math.min(400, math.max(220, ui.SCREEN.high * 0.4)))
@@ -426,24 +438,28 @@ to airy_home():
     else if last_one is not empty:
         sheet = drawing(last_one).key("hero {last_one}")
     end
-    sheet.cut(true, false).absolute(SIDE + 14, 0, ui.pick(lying, 0, 0)).height(tall)
-    if sheet.s.key is not NOW.hero: sheet.enter("slide") end
-    NOW.hero = sheet.s.key
-    edge = ui.strokes([[over, 0, 0, tall]], over, tall).absolute(SIDE, 0).width(over).height(tall).color(c.now).set("thick", 1.5)
+    name = sheet.s.key
+    sheet.cut(true, false).absolute(14, 0, 0).height(tall)
+    sheet = ui.div().absolute(SIDE, 0, 0).height(tall).key("veil {name}").children([sheet])
+    if name is not NOW.hero: sheet.enter("unveil") end
+    NOW.hero = name
+    edge = ui.strokes([[over, 0, 0, tall]], over, tall).absolute(SIDE, 0).width(over).height(tall).color(c.now).set("thick", 1.5).key("edge").glide()
     begun = none
     if draft is empty and last_one is empty:
         begun = ui.strokes([ui.curve([30, 62, 48, 30, 64, 34, 62, 52, 60, 70, 74, 74, 92, 48])], 100, 100).absolute(room * 0.5 - tall * 0.3, tall * 0.1).width(tall * 0.8).height(tall * 0.8).set("thick", [1.5, 4]).set("colors", [c.now, c.now]).set("part", 1).set("span", [0, 1]).key("begun")
     end
     streak = none
-    if d.row > 1: streak = capitals("{d.row} days in a row", 11.5, c.quiet) end
-    head = ui.div().pads(0, SIDE).gap(ui.pick(lying, 4, 10)).label(d.title).children([
-        ui.div().row().justify("between").children([capitals(names[1], 11.5, c.quiet), streak]),
-        ui.div().height(size * 0.98).children([ui.div().absolute(0 - size * 0.09, 0 - size * 0.06).width(900).key("word {word}").enter("rise").children([ui.text(word).font("hair").size(size / ui.SCREEN.text).color(c.ink)])])
+    if d.row > 1: streak = small("{d.row} days in a row", 13.5, c.quiet) end
+    day_line = ui.div().pads(0, SIDE).row().justify("between").children([small(names[1], 13.5, c.quiet), streak])
+    goal_words = small(so_far, 13.5, ui.pick(part < 1, c.quiet, c.ink))
+    if NOW.first: ui.spaced([day_line, goal_words], "rise", 60) end
+    head = ui.div().label(d.title).children([
+        day_line,
+        ui.div().height(size * 1.12).children([heading(word, size).absolute(0, 0).width(room)])
     ])
     shown = ui.div().height(tall).children([edge, sheet, begun])
-    so_far = "{d.done} of {many(d.goal.many, unit)} today"
     line = ui.div().height(3).justify("middle").children([hairline(c.line).height(1), hairline(c.now).absolute(0, 0).width(part * (room - SIDE * 2)).height(3).key("goal").glide()])
-    goal = ui.div().pads(0, SIDE).gap(10).label(so_far).children([line, capitals(so_far, 11.5, ui.pick(part < 1, c.quiet, c.ink))])
+    goal = ui.div().pads(0, SIDE).gap(10).label(so_far).children([line, goal_words])
 
     what = "Start drawing"
     more = "On an empty sheet"
@@ -456,13 +472,13 @@ to airy_home():
         more = "Your sheet is not finished yet"
     end
     begin = bracketed(ui.div().at_least(78).pads(12, 22).row().items("middle").gap(16).label(what).on_press(draw_now).children([
-        ui.div().grow().gap(7).children([capitals(what, math.min(25, (ui.pick(lying, w * 0.5, w) - 150) / ui.width_of(what.upper(), "signal", 1))), quiet(more)]), icon("pen", 24, c.ink, 1.4)
+        ui.div().grow().gap(3).children([ui.text(what).font("title").size(math.min(25, (ui.pick(lying, w * 0.5, w) - 150) / ui.width_of(what, "title", 1))).color(c.ink), quiet(more)]), icon("pen", 24, c.ink, 1.4)
     ]), c.ink, 12)
 
     # A line that leads somewhere: what it is called, and what it does.
-    way = when(words, small, action):
+    way = when(words, means, action):
         return ui.div().row().at_least(58).gap(12).items("middle").line_above(c.line).label(words).on_press(action).children([
-            ui.div().grow().gap(4).children([capitals(words, 14), quiet(small, 13.5)]), icon("next", 16, c.quiet, 1.4)
+            ui.div().grow().gap(1).children([small(words, 16), quiet(means, 14)]), icon("next", 16, c.quiet, 1.4)
         ])
     end
     list = [begin]
@@ -496,7 +512,7 @@ to airy_home():
     if d.phone.timer is 0: ways.children([way("Clock", "Count the minutes you draw on paper", when(): remember({timer: NOW.time}) end)]) end
     list.add(ways)
     below = ui.div().pads(0, SIDE).gap(14).children(list)
-    if NOW.first: ui.spaced(list, "rise", look.STEP) end
+    if NOW.first: ui.spaced(list, "rise", 30) end
     if lying:
         return ui.div().row().items("start").children([
             ui.div().width(room).padding(18, 0, 0, 0).gap(14).children([head, shown, goal]), below.grow().padding(22, SIDE, SIDE, SIDE)
@@ -714,7 +730,7 @@ to month_page():
     # The month runs into a slab that stands for it: filled as far as its days were drawn on.
     days_ = m.days.filter(when(day): return day.names is not empty end)
     said = "Drawn on {many(length of days_, "day")}"
-    top = banner(m.month.slice(0, 3).upper(), "{m.month} {m.year}", {key: "month {m.number}", part: length of days_ / length of m.days}, arrows("month", m))
+    top = banner(ui.pick(NOW.airy, m.month, m.month.slice(0, 3).upper()), "{m.month} {m.year}", {key: "month {m.number}", part: length of days_ / length of m.days}, arrows("month", m))
     return ui.div().gap(16).padding(4, 0, SIDE, 0).children([
         top,
         section([ui.div().row().justify("between").children([quiet("{m.month} {m.year}", 15), quiet(said, 15)])]),
@@ -732,7 +748,7 @@ to day_cell(m, day, w, lean, high):
     airy = NOW.airy
     has = length of day.names
     number = ui.text(day.number).size(17).font("title").color(ui.pick(today, c.on_now, c.quiet)).width(w).centered()
-    if airy: number = capitals("{day.number}", 15, ui.pick(today or length of day.names > 0, c.ink, c.quiet)).width(w).centered() end
+    if airy: number = small("{day.number}", 15, ui.pick(today or length of day.names > 0, c.ink, c.quiet)).width(w).centered() end
     cell = ui.div().width(w).height(high)
     if today and airy:
         cell.children([bracketed(ui.div().absolute(w / 2 - 17, -3).width(34).height(25), c.now, 6)])
@@ -810,7 +826,7 @@ to week_page():
     if all is empty: empty = quiet("Nothing was drawn in this week.", 16) end
     # "11 to 17 January": its days run into the slab.
     ends = w.title.split(" ").filter(when(one): return one.slice(0, 1) in "0123456789" end)
-    top = banner("{ends[0]}-{ends[-1]}", w.title, {key: "week {w.number}", part: math.min(1, drawn / ui.pick(goal > 0, goal, 7))}, arrows("week", w))
+    top = banner(ui.pick(NOW.airy, "{ends[0]}–{ends[-1]}", "{ends[0]}-{ends[-1]}"), w.title, {key: "week {w.number}", part: math.min(1, drawn / ui.pick(goal > 0, goal, 7))}, arrows("week", w))
     return ui.div().gap(16).padding(4, 0, 0, 0).children([top, section([
         ui.div().row().gap(16).items("middle").justify("between").children([quiet(w.title, 15), marks]),
         quiet(words, 15),
@@ -829,7 +845,7 @@ to best_page():
     titles = {half: "Half a year", pair: "Two months", month: "Months", week: "Weeks"}
     out = ui.div().gap(30).padding(4, 0, SIDE, 0)
     # The best is a feast: the one page with the letters of the app's own name, on paper.
-    out.children([banner("BEST", "Your best", {key: "best", font: "name", paper: true})])
+    out.children([banner(ui.pick(NOW.airy, "Best", "BEST"), "Your best", {key: "best", font: "name", paper: true})])
     king = NOW.d.reigning
     if king is not none: out.children([feature(king, NOW.d.drawings[king].title, "The best so far", 360)]) end
     for each kind in NOW.d.bests:
@@ -913,6 +929,17 @@ to settings_page():
         if not NOW.may_notify: reminding.add(quiet("Android does not let this app show notifications. Allow them in the phone's settings, under Apps.")) end
     end
     reminding.add(ui.div().items("start").children([plain("Send one now", when(): wish("try", {title: "Time to draw", words: "So a reminder looks."}) end)]))
+    moving = none
+    if NOW.airy:
+        moving = ui.div().gap(4).children([
+            switch("Motion graphics", d.phone.motion and not NOW.still, when():
+                if not NOW.still: remember({motion: not d.phone.motion}) end
+            end),
+            quiet(ui.pick(NOW.still, "Off, because this phone asks for less movement. You can change that in Android's settings, under Accessibility.",
+                ui.pick(d.phone.motion, "The opening, moving pages, and a ground that slowly drifts.", "Everything stands still and is there at once.")))
+        ])
+        if d.phone.motion and not NOW.still: moving.children([ui.div().items("start").children([plain("Play the opening", play)])]) end
+    end
     return section([
         ui.div().gap(0).children([title("Each day"), ui.div().row().gap(26).items("middle").children([amount.width(math.max(56, ui.natural(amount))), choices("kind", [["drawings", "drawings"], ["minutes", "minutes"]], d.goal.kind, when(kind): set_goal({kind: kind}) end)])]),
         ui.div().gap(10).children([title("Each week"), steps(each_week, d.goal.days), quiet(week_words)]),
@@ -920,6 +947,7 @@ to settings_page():
         ui.div().gap(12).children(reminding),
         rule(),
         ui.div().gap(4).children([cursor_switch(), quiet("A ring around your finger or pen in the studio, as large as the brush.")]),
+        ui.pick(NOW.airy, rule(), none), moving,
         rule(),
         safe_keeping(),
         rule(),
@@ -1064,7 +1092,7 @@ to one_page():
         stars = ui.div().children([quiet(opinions[d.stars], 13.5), stars.height(40)])
         details = ui.div().pad(SIDE).gap(6).children([stars, won, words, again, copies, buttons])
         head = ui.div().padding(ui.pick(rail() > 0, 20, 12), SIDE, 0, SIDE).row().items("end").justify("between").label(d.title).children([
-            capitals(date[0], 22), capitals(date[1], 11.5, c.quiet)
+            ui.text(date[0]).font("title").size(24).color(c.ink), small(date[1], 13.5, c.quiet)
         ])
         page = ui.div().cover().bg(c.ground).key("one").enter("fade").leave("fade")
         if rail() > 0: return page.row().children([picture, ui.div().width(w * 0.46).scroll("y").key("about").children([head, details])]) end
@@ -1098,7 +1126,7 @@ to round_page():
     for each i from 0 to math.ceil(length of boxes / 2) - 1: rows.add(ui.div().row().gap(14).items("end").children(boxes.slice(i * 2, i * 2 + 2))) end
     return over_page("round", [
         ui.div().height(18),
-        banner("BEST", "Choose the best", {key: "round {r.kind} {r.number}", font: "name", paper: true}),
+        banner(ui.pick(NOW.airy, "Best", "BEST"), "Choose the best", {key: "round {r.kind} {r.number}", font: "name", paper: true}),
         ui.div().grow().scroll("y").key("candidates {r.kind} {r.number}").pad(SIDE).gap(20).children([
             ui.div().gap(8).children([title(r.title, 26), quiet(ASK[r.kind], 16)]),
             ui.div().gap(22).children(rows)
@@ -1539,7 +1567,7 @@ to newer_page():
     rows = NOW.newer.news.map(when(words): return ui.div().row().gap(14).children([icon("check", 18, NOW.c.now, 2), body(words).grow()]) end)
     return over_page("newer", [
         ui.div().height(18),
-        banner("NEW", "A newer version", {key: "newer", font: "name", paper: true}),
+        banner(ui.pick(NOW.airy, "New", "NEW"), "A newer version", {key: "newer", font: "name", paper: true}),
         ui.div().grow().scroll("y").key("news").pad(SIDE).gap(18).children(joined([title("Version {NOW.newer.version}", 26)], rows)).children([
             quiet("It installs over this one and keeps your drawings. Your browser loads the file, and Android asks before it installs.")
         ]),
@@ -1736,11 +1764,11 @@ to layers_card():
         if l.lock: about += ", locked" end
         # As the sheet: narrow, wide or square.
         most = math.max(PEN.sheet[0], PEN.sheet[1])
-        small = [38 * PEN.sheet[0] / most, 38 * PEN.sheet[1] / most]
+        leaf = [38 * PEN.sheet[0] / most, 38 * PEN.sheet[1] / most]
         return ui.div().row().height(54).items("middle").round(10).bg(ui.pick(on, c.raised, c.ground)).children([
             ui.div().row().grow().height(54).items("middle").gap(12).padding(0, 0, 0, ui.pick(l.clip, 24, 8)).label("{l.name}: {about}").chosen(on).on_press(when(): act("pick", {id: l.id}) end).children([
                 ui.div().width(40).height(40).items("middle").justify("middle").children([
-                    ui.div().width(small[0] + 2).height(small[1] + 2).bg(c.sheet), ui.picture(l.small).width(small[0]).height(small[1]).absolute(20 - small[0] / 2, 20 - small[1] / 2)
+                    ui.div().width(leaf[0] + 2).height(leaf[1] + 2).bg(c.sheet), ui.picture(l.small).width(leaf[0]).height(leaf[1]).absolute(20 - leaf[0] / 2, 20 - leaf[1] / 2)
                 ]),
                 ui.div().children([ui.text(l.name).size(15).color(ui.pick(on, c.ink, c.quiet)), ui.text(about).size(12).color(c.quiet)])
             ]),
@@ -1898,6 +1926,12 @@ to intro_page():
     ])
 end
 
+# The opening without a page is drawn by native/intro.kv, over the home page that it turns into.
+to play():
+    go("home")
+    NOW.replay = true
+end
+
 to arrive():
     if NOW.view is "intro": go("home") end
     remember({intro: NOW.today})
@@ -1928,10 +1962,12 @@ to screen():
         make = {home: home_page, month: month_page, week: week_page, best: best_page, settings: settings_page}[NOW.view]
         laid = make()
         if NOW.view is not "home" and ui.SCREEN.wide - rail() > page_wide(): laid = ui.div().items("middle").children([laid.width(page_wide())]) end
-        page = ui.div().grow().bg(c.ground).key("page {NOW.view}").children([
-            ui.div().grow().scroll("y").key("scroll {NOW.view}").children([laid])
+        laid_ = ui.div().grow().scroll("y").key("scroll {NOW.view}").children([laid])
+        page = ui.div().grow().bg(c.ground).key("page {NOW.view}").children(NOW.behind).children([
+            laid_
         ])
-        if NOW.arriving: page.enter(NOW.motion) end
+        if NOW.airy and NOW.arriving and not NOW.first: laid_.enter(NOW.follow) end
+        if NOW.arriving and not (NOW.airy and NOW.first): page.enter(NOW.motion) end
         NOW.arriving = false
         place = NOW.view
         if diary_: place = "month" end
@@ -1943,7 +1979,7 @@ to screen():
             if NOW.airy:
                 if on: here = hairline().key("here").glide().absolute(22, 0, 22).height(1.5) end
                 return ui.div().grow().height(50 + math.round(18 * ui.SCREEN.text)).gap(7).items("middle").justify("middle").chosen(on).label(words).on_press(action).children([
-                    icon(name, 20, color, ui.pick(on, 1.7, 1.1)), capitals(words, 10.5 / math.max(1, ui.SCREEN.text * 0.85), color), here
+                    icon(name, 20, color, ui.pick(on, 1.7, 1.1)), small(words, 12 / math.max(1, ui.SCREEN.text * 0.85), color), here
                 ])
             end
             if on: here = ui.div().key("here").glide().absolute(4, 0, 4).height(4).cut().bg(c.ink) end
@@ -1951,7 +1987,8 @@ to screen():
                 icon(name, 22, color, ui.pick(on, 2.2, 1.6)), ui.text(words).size(12.5).color(color), here
             ])
         end
-        nav = ui.div().bg(c.ground)
+        nav = ui.div().bg(c.ground).key("nav")
+        if NOW.airy and NOW.first: nav.enter("lift") end
         if rail() is 0: nav.row().pads(0, 12).line_above(c.line) end
         nav.children([
             tab("home", "Home", "home", when(): go("home") end), tab("studio", ui.pick(NOW.airy, "Draw", "Studio"), "pen", draw_now),
@@ -2035,6 +2072,11 @@ to start(q):
     NOW.view = "intro"
     NOW.first = true
     NOW.hero = ""
+    if NOW.airy:
+        # Once a day, and not before a reminder that was touched.
+        NOW.replay = NOW.d.phone.intro is not NOW.today and q.opened is empty and NOW.d.phone.motion and not NOW.still
+        arrive()
+    end
     if NOW.d.phone.intro is NOW.today or q.opened is not empty: arrive() end
     NOW.intro_until = NOW.time + look.INTRO
     if diary.BACK.many is not none:
@@ -2139,6 +2181,14 @@ to answer(q):
     for each name in ["today", "time", "tomorrow", "may_notify"]: NOW[name] = q[name] end
     NOW.c = look.colors(q.dark)
     NOW.airy = q.get("airy", false)
+    NOW.still = q.get("still", false)
+    NOW.behind = q.get("behind", [])
+    # The opening goes over into this page, so all of it has to come for the first time.
+    if q.get("afresh", false):
+        NOW.first = true
+        NOW.hero = ""
+    end
+    ui.SCREEN.letters = ui.pick(NOW.airy, ui.INSTRUMENT, ui.BEFORE)
     NOW.wishes = []
     # The diary is read again when something may have changed: at the start, and on a new day.
     if NOW.d is none or NOW.d_of is not q.today or q.do is "start": change({what: "state"}) end
@@ -2150,6 +2200,12 @@ to answer(q):
     if NOW.view is not "intro": remind() end
     newer_comes()
 
+    if NOW.replay:
+        NOW.replay = false
+        NOW.first = true
+        NOW.hero = ""
+        wish("intro")
+    end
     page = screen()
     if q.has("edges"):
         page = ui.div().children([ui.div().cover().bg(NOW.c.ground), page.absolute(edges[0], edges[1]).width(ui.SCREEN.wide).height(ui.SCREEN.high)])
@@ -2171,7 +2227,8 @@ to answer(q):
         }
     end
     PEN.back = false
-    if q.do is "start": out.motions = look.MOTIONS end
+    if q.do is "start": out.motions = ui.pick(NOW.airy, look.NEXT, look.MOTIONS) end
+    out.calm = NOW.still or NOW.airy and not NOW.d.phone.motion
     # When to ask again by itself, if ever.
     wait = 0
     if NOW.d.phone.timer > 0 and NOW.view is "home" and not PEN.open and NOW.over is none: wait = 1000 end
@@ -2364,4 +2421,34 @@ test "while a backup is written, nothing else happens":
     told("busy", {words: "Writing the backup", part: 0.5})
     f = told("trouble", {words: "No room"})
     assert "No room" in spoken(f) and not ("50%" in spoken(f))
+end
+
+test "the opening plays once a day, and only for who wants movement":
+    fs.write("diary.json", json.stringify({goal: {kind: "drawings", many: 1, days: 0}, drawings: [], phone: {welcomed: true}}))
+    NOW.d = none
+    plays = when(f): return "intro" in f.wishes.map(when(w): return w[0] end) end
+    f = told("start", {opened: "", airy: true})
+    assert plays(f) and not f.calm
+    assert not plays(told("start", {opened: "", airy: true}))
+    # It can be asked for, and a reminder leads to the page at once.
+    told("press", {id: "Settings", airy: true})
+    f = told("press", {id: "Play the opening", airy: true})
+    assert plays(f) and NOW.view is "home"
+    assert not plays(told("start", {opened: "draw", airy: true, today: "2027-01-05"}))
+    # Switched off it stays off, also after the app was closed.
+    told("press", {id: "Settings", airy: true})
+    f = told("press", {id: "Motion graphics", airy: true})
+    assert f.calm and not ("Play the opening" in spoken(f))
+    NOW.d = none
+    f = told("start", {opened: "", airy: true, today: "2027-01-06"})
+    assert f.calm and not plays(f)
+    told("press", {id: "Settings", airy: true, today: "2027-01-06"})
+    assert not told("press", {id: "Motion graphics", airy: true, today: "2027-01-06"}).calm
+    # A phone that asks for less movement is obeyed, whatever the switch says.
+    f = told("start", {opened: "", airy: true, still: true, today: "2027-01-07"})
+    assert f.calm and not plays(f)
+    # The released app does not change.
+    NOW.d = none
+    f = told("start", {opened: "", today: "2027-01-07"})
+    assert not f.calm and not plays(f)
 end

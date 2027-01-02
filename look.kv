@@ -58,6 +58,28 @@ const MOTIONS = {
     open: {x: 260, ms: 620, curve: CURVES.snap},
     draw: {ms: 900, curve: CURVES.settle}
 }
+
+# The same without a page (native/main.kv), where a picture comes at every step of the screen: all
+# is shorter, leaves at once and lands softly. Forward takes a little longer than back.
+const QUICK = [0.22, 0.55, 0.06, 1]
+const NEXT = {
+    cut: {cut: 1, ms: 340, curve: QUICK, blades: [[COLORS.now[0], 14], ["#7a4356", 24]]},
+    cut_back: {cut: -1, ms: 280, curve: QUICK, blades: [[COLORS.now[0], 12], ["#7a4356", 20]]},
+    # What is on a page comes a little after its edge, so that the page has a depth.
+    follow: {x: 46, ms: 340, curve: QUICK}, follow_back: {x: -46, ms: 300, curve: QUICK},
+    turn: {cut: 1, ms: 260, curve: QUICK}, turn_back: {cut: -1, ms: 260, curve: QUICK},
+    glide: {ms: 240, curve: QUICK},
+    fade: {opacity: 0, under: true, ms: 200, curve: CURVES.settle},
+    rise: {opacity: 0, y: 26, ms: 380, curve: QUICK},
+    # Out of the line that it stands on.
+    word: {y: 120, ms: 340, curve: QUICK},
+    lift: {y: 110, ms: 400, curve: QUICK},
+    # The drawing of the day, from its leaning edge on.
+    unveil: {cut: -1, ms: 480, curve: QUICK},
+    grow: {grow: true, ms: 300, curve: QUICK},
+    open: {x: 260, ms: 400, curve: QUICK},
+    draw: {ms: 500, curve: QUICK}
+}
 const STEP = 45          # between one thing and the next one
 const INTRO = 1500       # how long the name stands, once a day
 
