@@ -13,13 +13,17 @@ const studio = (() => {
     Marker: { step: 0.1, thin: 1, under: true },
     Brush: { step: 0.12, thin: 0.35, soft: true },
     Airbrush: { step: 0.1, thin: 0.8, soft: true },
-    // These work on the layer itself; the others lie over it until the stroke ends.
-    Eraser: { step: 0.1, thin: 0.6, direct: true },
-    Smudge: { step: 0.08, thin: 1, direct: true },
+    // The eraser is as thick as it is told under a finger. Any other brush can erase too: `rubber`.
+    Eraser: { step: 0.1, thin: 0.6, even: true },
+    // This works on the layer itself; the others lie over it until the stroke ends.
+    Smudge: { step: 0.08, thin: 1, direct: true, even: true },
     Own: { step: 0.1, thin: 1 },
   }
   // A brush of the user's: numbers as pages/brushes.js gives them, and the pictures of its tip and grain.
   let own = null
+  // Whether the stroke takes away. Some brushes of other programs always do.
+  let rubber = false
+  const erases = () => rubber || kind === "Own" && own.blend === "destination-out"
   let steady = 0                 // how far the line stays behind the finger, 0 to 100
   let WIDTH = 1500, HEIGHT = 2000
   // From below to above: {id, name, pad, on, strength, blend, clip, lock}. A list and its
@@ -86,7 +90,7 @@ const studio = (() => {
       const cut = l.clip && base
       if (!l.on || cut && !base.on) continue
       const live = drawing && l.id === at && !KINDS[kind].direct && !TOOLS[drawing.tool]?.blind, up = lifted && l.id === at
-      // shortcut: what is cut by a layer follows a stroke on that layer only when it ends.
+      // shortcut: what is cut by a layer follows a stroke on that layer only when it ends, but for the eraser.
       const from = live || cut || up ? mixed(l, r, live, cut && base) : l.pad
       shown.globalAlpha = l.strength / 100
       shown.globalCompositeOperation = l.blend
@@ -116,6 +120,7 @@ const studio = (() => {
     if (base) {
       pen.globalCompositeOperation = "destination-in"
       copy(pen, base.pad, r)
+      if (drawing && base.id === at && !drawing.tool && erases()) put(pen, r, base)
     }
     pen.restore()
     return mix
@@ -138,10 +143,11 @@ const studio = (() => {
     pen.save()
     const flat = drawing?.tool === "gradient"
     pen.globalAlpha = flat ? 1 : KINDS[kind].strength / 100
-    if (l.lock) pen.globalCompositeOperation = "source-atop"
+    if (!flat && erases()) pen.globalCompositeOperation = "destination-out"
+    else if (l.lock) pen.globalCompositeOperation = "source-atop"
     else if (!flat && KINDS[kind].under) pen.globalCompositeOperation = "multiply"
     else if (!flat && kind === "Own") pen.globalCompositeOperation = own.blend
-    // Said each time: the layer still has the way of the eraser, if that was on it last.
+    // Said each time: the layer still has the way of the last stroke, and that may have been the eraser.
     else pen.globalCompositeOperation = "source-over"
     let from = stroke
     const paper = !flat && drawing?.paper
@@ -399,7 +405,7 @@ const studio = (() => {
     if (twin) print_one(WIDTH - x, y, pressure, Math.PI - drawing.way, 1)
   }
   function print_one(x, y, pressure, way, side) {
-    const k = KINDS[kind], rubber = kind === "Eraser"
+    const k = KINDS[kind]
     if (kind === "Own") {
       const far = reach(own, k.size), box = [x - far, y - far, x + far, y + far]
       drawing.box = with_(drawing.box, box)
@@ -413,7 +419,7 @@ const studio = (() => {
     drawing.box = with_(drawing.box, box)
     drawing.fresh = with_(drawing.fresh, box)
     if (kind === "Smudge") return smudge(pen, x, y, r, side)
-    pen.globalCompositeOperation = rubber ? "destination-out" : "source-over"
+    pen.globalCompositeOperation = "source-over"
     pen.globalAlpha = 1
     pen.fillStyle = drawing.fill
     if (k.soft) {
@@ -424,19 +430,6 @@ const studio = (() => {
       pen.fillStyle = ring
     } else if (k.grain) {
       pen.globalAlpha = 0.35 + 0.4 * pressure
-    } else if (rubber) {
-      pen.globalAlpha = k.strength / 100
-    }
-    if (rubber && chosen) {
-      // Only what is chosen goes.
-      const size = Math.ceil(k.size) + 4, left = Math.round(x - size / 2), top = Math.round(y - size / 2), tip = drawing.tip ??= new OffscreenCanvas(size, size).getContext("2d")
-      tip.globalCompositeOperation = "copy"
-      tip.drawImage(chosen, -left, -top)
-      tip.globalCompositeOperation = "destination-in"
-      tip.beginPath()
-      tip.arc(x - left, y - top, r, 0, 7)
-      tip.fill()
-      return pen.drawImage(tip.canvas, left, top)
     }
     pen.beginPath()
     pen.arc(x, y, r, 0, 7)
@@ -490,7 +483,7 @@ const studio = (() => {
   // a line begins thin.
   function pressure(event) {
     if (event.pointerType === "pen" && event.pressure > 0) return event.pressure
-    if (KINDS[kind].direct) return 0.55
+    if (KINDS[kind].even) return 0.55
     const d = drawing, here = [event.clientX, event.clientY, event.timeStamp]
     if (!d) return 0.3
     const far = Math.hypot(here[0] - d.was[0], here[1] - d.was[1]), time = here[2] - d.was[2]
@@ -1210,6 +1203,8 @@ const studio = (() => {
     const now_move = ready && pen.tool === "move" && tool !== "move"
     if (pen.twin !== twin) guides();
     ({ kind, color, steady, tool, twin, how } = pen)
+    rubber = kind === "Eraser"
+    if (rubber && pen.tip) kind = pen.tip
     if (pen.own) {
       kind = "Own"
       KINDS.Own.step = pen.own.step

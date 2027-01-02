@@ -16,8 +16,8 @@ no brushes. iPhone and iPad are not a target.
 | | |
 |---|---|
 | Sheets | Ten sizes from 1280 × 720 to A4 with 300 dpi, or any size from 64 to 4096 points |
-| Layers | As many as the sheet's size allows (29 for a sketch), 17 blends, strength, cut by the layer below, locked shape, copy, merge, order, small pictures |
-| Tools | Pencil, charcoal, pen, liner, marker, soft brush, airbrush, smudge, eraser. Size, strength and a steady hand for each stroke |
+| Layers | As many as the sheet's size allows (29 for a sketch), 17 blends, opacity, clipped to the layer below, locked shape, copy, merge, order, small pictures |
+| Tools | Pencil, charcoal, pen, liner, marker, soft brush, airbrush, smudge, and an eraser with the shape of any brush. Size, opacity and a steady hand for each stroke |
 | By one touch or pull | Fill (how alike, closing small gaps, one layer or all), gradient, line, box, oval with the brush in the hand, symmetry, clear |
 | Choosing | Lasso, area, wand; add, take away, the rest, copy to a new layer, clear. Every tool then works only there |
 | Move | One finger moves, two turn and scale, and two symbols turn it over. It can go back until it is laid down, and is one step afterwards |

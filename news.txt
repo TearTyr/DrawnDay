@@ -1,1 +1,4 @@
-Fixed: on the first page after installing, the button for more shows a plus again
+The eraser has a real opacity: at 50% half of the color stays, also where you go over it twice in one stroke
+Erase with any brush: touch the eraser twice, then "Erase with"
+What was called strength is called opacity now, for brushes, the eraser and layers
+Layers: "Clip to the layer below" has a line of its own, so it is easier to find

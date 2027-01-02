@@ -27,7 +27,8 @@ const NOW = {
     opened: "", intro_until: 0, turn: none, arriving: false, hero: "", wishes: [], actions: {}, slide_begins: false, newer: none, version: "", d: none, d_of: "", c: {}
 }
 const PEN = {
-    open: false, kind: "Pen", brush: "Pen", color: "#2b2622", hue: 27, full: 0.21, light: 0.17, on_ring: false, steady: 15, undo: false, redo: false,
+    # `eraser` is the brush that gives the eraser its shape, and "" a round one.
+    open: false, kind: "Pen", brush: "Pen", eraser: "", color: "#2b2622", hue: 27, full: 0.21, light: 0.17, on_ring: false, steady: 15, undo: false, redo: false,
     # What the hand does when it does not paint (TOOLS), how different a neighbor of a dot may be, whether small
     # openings count as closed, whether all layers count, what becomes of what was chosen before, and the two halves.
     tool: "", edge: 20, gaps: false, all: true, join: "new", twin: false,
@@ -1244,7 +1245,7 @@ to show_card(name):
     # The list begins where the brush in the hand is.
     if PEN.card is "brushes":
         PEN.folder = ""
-        if own_of(PEN.brush) is not none: PEN.folder = own_of(PEN.brush).folder end
+        if own_of(in_hand()) is not none: PEN.folder = own_of(in_hand()).folder end
     end
 end
 
@@ -1294,7 +1295,7 @@ to studio_page():
         tool("brush", "Brushes, now {drawn_}", drawing_, when(): pick_tool(PEN.brush, "brushes") end, icon("brush", 23, shade(drawing_)).absolute(12, 13)),
         tool("smudge", "Smudge", smudging, when(): pick_tool("Smudge", "size") end, icon("smudge", 23, shade(smudging)).absolute(12, 13)),
         tool("eraser", "Eraser", erasing, when(): pick_tool("Eraser", "size") end, icon("eraser", 23, shade(erasing)).absolute(12, 13)),
-        tool("size", "Size and strength", false, when(): show_card("size") end, ui.div().absolute(0, 0).width(48).height(52).children(ring)),
+        tool("size", "Size and opacity", false, when(): show_card("size") end, ui.div().absolute(0, 0).width(48).height(52).children(ring)),
         tool("color", "Color {PEN.color}", false, when(): show_card("color") end, ui.div().absolute(11, 13).width(26).height(26).round(13).bg(PEN.color).border(1.5, c.quiet))
     ])
     floor_ = h - 64
@@ -1351,9 +1352,17 @@ end
 # Small sizes need the finer steps: the slider goes with the square root.
 to part_of_size(): return math.min(1, math.sqrt(math.max(0, PEN.size[PEN.kind] - 1)) / math.sqrt(299)) end
 
+# The brush that paints, or the one that erases while the eraser is in the hand.
+to in_hand(): return ui.pick(PEN.kind is "Eraser", PEN.eraser, PEN.brush) end
+to brush_name(kind):
+    if kind is "": return "Round" end
+    if own_of(kind) is not none: return own_of(kind).name end
+    return {Brush: "Soft brush"}.get(kind, kind)
+end
+
 # A stroke as the brush makes it: thin, thick, thin.
 to stroke_of(kind, wide, high, color):
-    if own_of(kind) is not none: return picture_of(own_of(kind), color, ui.pick(kind is PEN.brush and PEN.card is "brushes", NOW.c.raised, NOW.c.ground)).width(wide).height(high) end
+    if own_of(kind) is not none: return picture_of(own_of(kind), color, ui.pick(kind is in_hand() and PEN.card is "brushes", NOW.c.raised, NOW.c.ground)).width(wide).height(high) end
     size = PEN.size[kind]
     thick = math.max(0.8, math.min(high * 0.5, size * 0.28))
     lines = [ui.curve([2, 30, 30, 4, 40, 4, 60, 20, 78, 34, 90, 30, 118, 8])]
@@ -1387,6 +1396,7 @@ to take_brushes(all):
     end
     if PEN.brush.starts_with(OWN) and own_of(PEN.brush) is none: PEN.brush = "Pen" end
     if PEN.kind.starts_with(OWN) and own_of(PEN.kind) is none: PEN.kind = "Pen" end
+    if PEN.eraser.starts_with(OWN) and own_of(PEN.eraser) is none: PEN.eraser = "" end
 end
 
 to joined(a, b):
@@ -1441,10 +1451,17 @@ end
 to brushes_card():
     c = NOW.c
     wide = card_wide()
+    # With the eraser in the hand, this chooses what it erases with.
+    erasing = PEN.kind is "Eraser"
     row = when(kind, name, more):
-        on = kind is PEN.brush
+        on = kind is in_hand()
         return ui.div().row().height(54).items("middle").round(10).bg(ui.pick(on, c.raised, c.ground)).children([
             ui.div().row().grow().height(54).items("middle").padding(0, 8, 0, 12).label(name).chosen(on).on_press(when():
+                if erasing:
+                    PEN.eraser = kind
+                    PEN.card = "size"
+                    return none
+                end
                 # Once more on the same one: its numbers.
                 if PEN.brush is kind and PEN.kind is kind and own_of(kind) is not none:
                     PEN.card = "tune"
@@ -1453,13 +1470,17 @@ to brushes_card():
                 end
                 PEN.brush = kind
                 PEN.kind = kind
-            end).children([ui.text(name).size(15).color(ui.pick(on, c.ink, c.quiet)).grow(), stroke_of(kind, 112, 32, ui.pick(on, c.ink, c.quiet))]),
+            end).children([ui.text(name).size(15).color(ui.pick(on, c.ink, c.quiet)).grow(), stroke_of(ui.pick(kind is "", "Eraser", kind), 112, 32, ui.pick(on, c.ink, c.quiet))]),
             more
         ])
     end
     # One folder is open at a time; the brushes of the app are one too, once there are others.
     rows = []
     rows_high = 0
+    if erasing:
+        rows_high += 54
+        rows.add(row("", "Round", none))
+    end
     if PEN.mine is not empty:
         rows_high += 48
         rows.add(ui.div().row().height(48).items("middle").gap(8).padding(0, 0, 0, 12).label("Folder Drawnday").chosen(PEN.folder is "").on_press(when(): PEN.folder = "" end).children([
@@ -1468,7 +1489,7 @@ to brushes_card():
     end
     if PEN.folder is "" or PEN.mine is empty:
         rows_high += 54 * length of BRUSHES
-        for each kind in BRUSHES: rows.add(row(kind, {Brush: "Soft brush"}.get(kind, kind), none)) end
+        for each kind in BRUSHES: rows.add(row(kind, brush_name(kind), none)) end
     end
     for each folder in brushes.folders(PEN.mine):
         list = PEN.mine.filter(when(b): return b.folder is folder end)
@@ -1488,7 +1509,7 @@ to brushes_card():
             for each b in list:
                 kind = "{OWN}{b.id}"
                 more = none
-                if kind is PEN.brush: more = small_button("tune", "Tune {b.name}", when(): show_card("tune") end, c.ink) end
+                if kind is PEN.brush and not erasing: more = small_button("tune", "Tune {b.name}", when(): show_card("tune") end, c.ink) end
                 rows.add(row(kind, b.name, more))
             end
         end
@@ -1496,7 +1517,7 @@ to brushes_card():
     high = math.min(card_most(), 64 + rows_high)
     return card(wide, high, [
         ui.div().row().items("middle").height(48).padding(0, 4, 0, 20).children([
-            ui.text("Brushes").size(15).color(c.ink).grow(), small_button("import", "Import brushes", when(): wish("brush_import") end, c.ink)
+            ui.text(ui.pick(erasing, "Erase with", "Brushes")).size(15).color(c.ink).grow(), small_button("import", "Import brushes", when(): wish("brush_import") end, c.ink)
         ]),
         ui.div().height(high - 48).scroll("y").key("brushes").padding(0, 8, 8, 8).children(rows)
     ])
@@ -1590,10 +1611,21 @@ to size_card():
     wide = card_wide()
     room = wide - 36
     kind = PEN.kind
-    return card(wide, 282, [ui.div().pad(18).gap(6).children([
-        ui.div().height(64).items("middle").justify("middle").children([stroke_of(kind, 170, 50, NOW.c.ink)]),
+    c = NOW.c
+    shape = kind
+    brush = none
+    if kind is "Eraser":
+        if PEN.eraser is not "": shape = PEN.eraser end
+        name = brush_name(PEN.eraser)
+        brush = ui.div().row().height(36).items("middle").label("Erase with: {name}").on_press(when(): show_card("brushes") end).children([
+            ui.text("Erase with").size(13).color(c.quiet).grow(), ui.text(name).size(13).color(c.ink), icon("next", 16, c.quiet)
+        ])
+    end
+    return card(wide, 282 + ui.pick(brush is none, 0, 42), [ui.div().pad(18).gap(6).children([
+        ui.div().height(64).items("middle").justify("middle").children([stroke_of(shape, 170, 50, c.ink).dim(0.1 + 0.9 * PEN.strength[kind] / 100)]),
+        brush,
         thin("Size", "{math.round(PEN.size[kind])} px", part_of_size(), room, when(v): PEN.size[kind] = math.pow(v, 2) * 299 + 1 end),
-        thin("Strength", "{PEN.strength[kind]}%", (PEN.strength[kind] - 5) / 95, room, when(v): PEN.strength[kind] = math.round(5 + v * 95) end),
+        thin("Opacity", "{PEN.strength[kind]}%", (PEN.strength[kind] - 5) / 95, room, when(v): PEN.strength[kind] = math.round(5 + v * 95) end),
         thin("Steady", "{PEN.steady}", PEN.steady / 100, room, when(v): PEN.steady = math.round(v * 100) end)
     ])])
 end
@@ -1760,7 +1792,7 @@ to layers_card():
         on = l.id is PEN.at
         about = BLENDS.get(l.blend, l.blend)
         if l.strength < 100: about += ", {l.strength}%" end
-        if l.clip: about += ", cut" end
+        if l.clip: about += ", clipped" end
         if l.lock: about += ", locked" end
         # As the sheet: narrow, wide or square.
         most = math.max(PEN.sheet[0], PEN.sheet[1])
@@ -1772,19 +1804,22 @@ to layers_card():
                 ]),
                 ui.div().children([ui.text(l.name).size(15).color(ui.pick(on, c.ink, c.quiet)), ui.text(about).size(12).color(c.quiet)])
             ]),
+            ui.pick(l.clip, icon("clip", 14, ui.pick(on, c.ink, c.quiet)).absolute(7, 20), none),
             ui.div().width(44).height(54).label(ui.pick(l.on, "Hide {l.name}", "Show {l.name}")).on_press(when(): act("set", {id: l.id, on: not l.on}) end).children([
                 icon(ui.pick(l.on, "eye", "eye_off"), 20, ui.pick(l.on, c.ink, c.quiet)).absolute(12, 17)
             ])
         ])
     end)
     rows.reverse()
-    list = math.min(card_most() - 196, 54 * length of rows)
+    list = math.min(card_most() - 232, 54 * length of rows)
     flip = when(name): return when():
         new = {}
         new[name] = not held[name]
         act("set", new)
     end end
-    return card(wide, list + 196, [ui.div().pad(8).children([
+    # The lowest one has nothing below it.
+    can_clip = i > 0 or held.clip
+    return card(wide, list + 232, [ui.div().pad(8).children([
         ui.div().row().items("middle").height(40).padding(0, 0, 0, 8).children([
             ui.text("Layers").size(15).color(c.ink).grow(), ui.div().width(44).height(40).label("Add a layer").on_press(when(): act("add") end).children([icon("plus", 20, c.ink).absolute(12, 10)])
         ]),
@@ -1792,10 +1827,13 @@ to layers_card():
         ui.div().height(6),
         ui.div().pads(0, 8).children([
             ui.div().row().height(36).items("middle").label("Blend: {blend}").on_press(when(): PEN.blends = true end).children([ui.text("Blend").size(13).color(c.quiet).grow(), ui.text(blend).size(13).color(c.ink), icon("next", 16, c.quiet)]),
-            thin("Layer strength", "{held.strength}%", held.strength / 100, wide - 34, when(v): act("set", {strength: math.round(v * 100)}) end)
+            ui.div().row().height(36).items("middle").label("Clip to the layer below").off(not can_clip).chosen(held.clip).dim(ui.pick(can_clip, 1, 0.3)).on_press(flip("clip")).children([
+                ui.text("Clip to the layer below").size(13).color(c.quiet).grow(), ui.text(ui.pick(held.clip, "On", "Off")).size(13).color(ui.pick(held.clip, c.now, c.ink))
+            ]),
+            thin("Layer opacity", "{held.strength}%", held.strength / 100, wide - 34, when(v): act("set", {strength: math.round(v * 100)}) end)
         ]),
         ui.div().row().children([
-            symbol("clip", "Cut by below", true, flip("clip"), held.clip), symbol("lock", "Lock shape", true, flip("lock"), held.lock),
+            symbol("lock", "Lock shape", true, flip("lock"), held.lock),
             symbol("up", "Up the layer", i < length of PEN.layers - 1, when(): act("up") end), symbol("down", "Down the layer", i > 0, when(): act("down") end),
             symbol("copy", "Copy the layer", true, when(): act("copy") end), symbol("merge", "Merge the layer", i > 0, when(): act("merge") end),
             symbol("trash", "Delete the layer", length of PEN.layers > 1, when(): act("remove") end)
@@ -2222,7 +2260,7 @@ to answer(q):
     out.dark = q.dark
     if PEN.open:
         out.pen = {
-            own: own_of(PEN.kind), cursor: NOW.d.phone.cursor, kind: PEN.kind, color: PEN.color, steady: PEN.steady, size: PEN.size[PEN.kind], strength: PEN.strength[PEN.kind],
+            own: own_of(ui.pick(PEN.kind is "Eraser", PEN.eraser, PEN.kind)), tip: PEN.eraser, cursor: NOW.d.phone.cursor, kind: PEN.kind, color: PEN.color, steady: PEN.steady, size: PEN.size[PEN.kind], strength: PEN.strength[PEN.kind],
             tool: PEN.tool, twin: PEN.twin, back: PEN.back, how: {edge: PEN.edge, gaps: PEN.gaps, all: PEN.all, join: PEN.join}
         }
     end
@@ -2325,6 +2363,7 @@ test "sheets of any size, and their layers":
     told("studio", {undo: true, redo: false, at: 2, most: 9, sheet: [800, 2000], layers: [layer(1, "Layer 1"), layer(2, "Layer 2")]})
     f = press("Layers")
     assert "Layer 2: Normal" in spoken(f)
+    assert press("Clip to the layer below").wishes is [["layer", {clip: true, do: "set"}]]
     assert press("Lock shape").wishes is [["layer", {lock: true, do: "set"}]]
     assert press("Up the layer").wishes is []
     assert press("Down the layer").wishes is [["layer", {do: "down"}]]
@@ -2332,11 +2371,38 @@ test "sheets of any size, and their layers":
     assert press("Multiply").wishes is [["layer", {blend: "multiply", do: "set"}]]
     assert press("Hide Layer 1").wishes is [["layer", {id: 1, on: false, do: "set"}]]
     # Each card opens from its symbol, and "back" closes the card before the studio.
-    for each name in ["More", "Size and strength", "Brushes, now Pen", "Color {PEN.color}"]:
+    for each name in ["More", "Size and opacity", "Brushes, now Pen", "Color {PEN.color}"]:
         assert "Close the card" in spoken(press(name)), name
     end
     assert not ("Close the card" in spoken(told("back")))
     assert PEN.open
+    PEN.open = false
+end
+
+test "any brush can erase":
+    told("start", {opened: ""})
+    PEN.open = true
+    PEN.card = ""
+    PEN.tool = ""
+    PEN.kind = "Pen"
+    PEN.brush = "Pen"
+    told("size")
+    press("tool eraser")
+    press("tool eraser")
+    f = press("Erase with: Round")
+    assert "Close the card" in spoken(f)
+    f = press("Pencil")
+    assert f.pen.kind is "Eraser" and f.pen.tip is "Pencil" and f.pen.size is PEN.size.Eraser
+    assert "Erase with: Pencil" in spoken(f)
+    f = told("slide", {id: "Opacity", part: 0.5, first: true})
+    assert f.pen.strength is 53 and PEN.strength.Pencil is 70
+    # The brush that paints stays as it was, and a brush that is gone erases nothing more.
+    press("Close the card")
+    assert press("tool brush").pen.kind is "Pen"
+    PEN.eraser = "{OWN}77"
+    take_brushes([])
+    assert PEN.eraser is ""
+    PEN.strength.Eraser = 100
     PEN.open = false
 end
 
