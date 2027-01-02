@@ -2238,6 +2238,28 @@ to answer(q):
     return out
 end
 
+# What a page shows that is not open, as items: native/main.kv lets its letters and pictures be made
+# before someone goes there, while nothing moves. Nothing is another one afterwards. None when
+# something lies over the pages.
+to ahead(q, view):
+    if NOW.view is "intro" or NOW.view is view or NOW.over is not none or PEN.open or NOW.arriving: return none end
+    before = {}
+    for each name in NOW: before[name] = NOW[name] end
+    edges = q.get("edges", [0, 0, 0, 0])
+    ui.SCREEN.wide = q.wide - edges[0] - edges[2]
+    ui.SCREEN.high = q.high - edges[1] - edges[3]
+    NOW.wishes = []
+    go(view)
+    page = ui.div().children([screen().absolute(edges[0], edges[1]).width(ui.SCREEN.wide).height(ui.SCREEN.high)])
+    ui.SCREEN.wide = q.wide
+    ui.SCREEN.high = q.high
+    out = ui.frame(page).items
+    for each name in NOW.keys():
+        if before.has(name): NOW[name] = before[name] else: NOW.remove(name) end
+    end
+    return out
+end
+
 # --- tests ---
 
 # What a phone sends with each event.
@@ -2271,6 +2293,18 @@ test "from the name to the first drawing":
     f = told("kept", {name: "2027-01-04-1.jpg"})
     assert "1 of 2 drawings today" in spoken(f)
     assert length of f.groups < 64
+end
+
+test "a look at the other pages changes nothing":
+    told("start", {opened: ""})
+    f = told("tick", {time: 1009000})
+    if "Start" in spoken(f): press("Start") end
+    was = json.stringify(told("size").items)
+    q = {do: "ahead", wide: 412, high: 800, dark: true}
+    words = when(view): return ahead(q, view).filter(when(i): return i.k is "text" end).map(when(i): return i.words end) end
+    assert "Month" in words("month") and "Month" in words("best") and words("settings") is not words("month")
+    assert ahead(q, "home") is none
+    assert NOW.view is "home" and json.stringify(told("size").items) is was
 end
 
 test "sheets of any size, and their layers":

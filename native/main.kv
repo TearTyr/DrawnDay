@@ -18,7 +18,7 @@ const LATER = ["studio", "brush_import", "brush_share"]
 const BROKEN = "This file is damaged, or no backup of Drawnday."
 const MOST = 2000                       # dots of the longer side of a photo
 
-to fresh(): return {phone: none, dark: true, begun: false, goes_back: false, photo: "", way: "photo", field: "", kept: "", drawings: 0, back: none, stage: none, frames: 0, time: 0, play: none, ground: [], ground_of: none} end
+to fresh(): return {phone: none, dark: true, begun: false, goes_back: false, photo: "", way: "photo", field: "", kept: "", drawings: 0, back: none, stage: none, frames: 0, time: 0, play: none, ground: [], ground_of: none, ahead: [], ahead_of: none} end
 
 # What the screens want to know with every event.
 to told(now, event, time):
@@ -242,6 +242,21 @@ to opening(now, draw, time, work):
     return out
 end
 
+# While nothing moves, one page after the other that someone may go to: their letters take the longest
+# of all when a page comes for the first time.
+to look_ahead(now, out, time):
+    of = [ui.SCREEN.wide, ui.SCREEN.high, now.dark, surface.calendar(now.phone.said, time).today]
+    if now.ahead_of is not of:
+        now.ahead_of = of
+        now.ahead = screens.VIEWS.slice(0)
+    end
+    if now.ahead is empty: return none end
+    items = screens.ahead(told(now, {do: "ahead"}, time), now.ahead[0])
+    now.ahead = now.ahead.slice(1)
+    if items is not none: out.soon = items end
+    if now.ahead is not empty and (out.wake < 0 or out.wake > 50): out.wake = 50 end
+end
+
 to begin():
     now = fresh()
     app = stage.app(when(event, time): return answer(now, event, time) end)
@@ -253,7 +268,11 @@ to begin():
     end
     draw = app.draw
     touch = app.touch
-    app.draw = when(time, work): return opening(now, draw, time, work) end
+    app.draw = when(time, work):
+        out = opening(now, draw, time, work)
+        if now.play is none and not out.moving: look_ahead(now, out, time) end
+        return out
+    end
     app.touch = when(what, x, y, time):
         play = now.play
         if play is not none and not play.over:
