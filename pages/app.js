@@ -24,13 +24,25 @@ function tell(event) {
   if (last && last.do === event.do && ["slide", "input", "tick", "size", "busy"].includes(event.do) && last.id === event.id) {
     if (last.first) event.first = true
     line.pop()
+    if (answers.has(last)) answers.set(event, answers.get(last))
   }
   line.push(event)
   if (!busy) settled = go()
   return settled
 }
-// Is something on its way that may change the tool? A stroke that begins now waits for the answer.
-const choosing = () => [asked, ...line].some(e => ["press", "slide", "input", "brushes"].includes(e?.do)) ? settled : null
+// Is something on its way that may change the tool? A stroke that begins now waits for its answer,
+// and not for what is touched after the stroke.
+const answers = new WeakMap()
+function choosing() {
+  const event = [asked, ...line].findLast(e => ["press", "slide", "input", "brushes"].includes(e?.do))
+  if (!event) return null
+  if (!answers.has(event)) {
+    const answer = {}
+    answer.come = new Promise(done => { answer.done = done })
+    answers.set(event, answer)
+  }
+  return answers.get(event).come
+}
 
 async function go() {
   busy = true
@@ -46,6 +58,7 @@ async function go() {
     } catch (error) {
       trouble(error, event)
     }
+    answers.get(event)?.done()
     asked = null
   }
   busy = false

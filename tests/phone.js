@@ -833,21 +833,38 @@ async function walk() {
     return [b.x + b.width / 2, b.y + b.height / 2]
   }
   const eraser = await middle("Eraser"), brush = await middle(/^Brushes, now/)
+  // A stroke waits for the answer, and that may take its time on a machine with much to do.
+  const in_the_end = async yes => {
+    for (let i = 0; i < 60; i++) {
+      if (await yes()) return true
+      await page.waitForTimeout(100)
+    }
+    return false
+  }
+  // The bar is out of the way of a line, and a quarter of a second later it is back.
+  const tap = async at => {
+    await in_the_end(() => page.evaluate(([x, y]) => painter.covers(x, y), at))
+    await page.touchscreen.tap(...at)
+  }
   // An answer that takes long, and a hand that does not wait for it.
   await page.evaluate(() => { const ask = kravo.ask; window.quick = () => { kravo.ask = ask }; kravo.ask = async q => { const a = await ask(q); await new Promise(r => setTimeout(r, 250)); return a } })
   for (let i = 0; i < 3; i++) {
     const y = 180 + i * 60
-    await page.touchscreen.tap(...eraser)
+    await tap(eraser)
     if (i) await page.waitForTimeout(700)
-    await page.touchscreen.tap(...brush)
+    await tap(brush)
     await stroke(100, y, 200, 0)
-    await page.waitForTimeout(900)
-    check(`from the eraser to the pen in a hurry, it is the pen (${i + 1})`, await ink(120, y - 10, 160, 20) > 300)
+    check(`from the eraser to the pen in a hurry, it is the pen (${i + 1})`, await in_the_end(async () => await ink(120, y - 10, 160, 20) > 300))
   }
-  await page.touchscreen.tap(...eraser)
+  await tap(eraser)
   for (const y of [172, 180, 188]) await stroke(90, y, 220, 0)
-  await page.waitForTimeout(900)
-  check("and the eraser is the eraser", await ink(120, 170, 160, 20) < 50)
+  check("and the eraser is the eraser", await in_the_end(async () => await ink(120, 170, 160, 20) < 50))
+  // Each stroke has the tool that was touched before it, also when the next one is touched at once.
+  await tap(brush)
+  for (const y of [340, 370]) await stroke(90, y, 220, 0)
+  await tap(eraser)
+  for (const y of [362, 370, 378]) await stroke(200, y, 110, 0)
+  check("the pen draws, and then the eraser takes", await in_the_end(async () => await ink(230, 360, 60, 20) < 50 && await ink(100, 360, 60, 20) > 300 && await ink(100, 330, 190, 20) > 300))
   await page.evaluate(() => quick())
   await press(/^Brushes, now/)
   await still()

@@ -498,16 +498,18 @@ const studio = (() => {
     return under(event.clientX - room.left, event.clientY - room.top)
   }
 
-  // A stroke that began before the tool was known: its points are kept, and drawn when it is.
-  let choosing = () => null, early = null
+  // Strokes that began before their tool was known: their points are kept, and drawn when it is, one after the other.
+  let choosing = () => null, early = []
+  const early_of = id => early.find(e => e.id === id && !e.ended)
   function begin_when_ready(event) {
     const answer = choosing()
     if (!answer) return begin(event)
-    const mine = early = { id: event.pointerId, points: [event], ended: false }
+    const mine = { id: event.pointerId, points: [event], ended: false }
+    early.push(mine)
     answer.finally(() => {
-      if (early !== mine) return
-      early = null
-      if (!ready) return
+      if (!early.includes(mine)) return
+      early = early.filter(e => e !== mine)
+      if (!ready || drawing) return
       if (tool === "move") {
         if (!mine.ended) grip(mine.points.at(-1))
         return
@@ -696,7 +698,7 @@ const studio = (() => {
   // A second finger came: it was no stroke.
   function forget() {
     clearTimeout(hold_still)
-    early = null
+    early = early.filter(e => e.ended)
     if (!drawing) return
     const { box } = drawing, r = whole(box)
     drawing = null
@@ -1027,9 +1029,10 @@ const studio = (() => {
       hold(held.on, now.x, now.y)
       return
     }
-    if (early?.id === event.pointerId) {
-      if (Math.hypot(event.clientX - early.points[0].clientX, event.clientY - early.points[0].clientY) > 8) clearTimeout(hold_still)
-      return early.points.push(...event.getCoalescedEvents?.() ?? [event])
+    const waits = early_of(event.pointerId)
+    if (waits) {
+      if (Math.hypot(event.clientX - waits.points[0].clientX, event.clientY - waits.points[0].clientY) > 8) clearTimeout(hold_still)
+      return waits.points.push(...event.getCoalescedEvents?.() ?? [event])
     }
     if (!drawing || drawing.id !== event.pointerId) return
     if (Math.hypot(event.clientX - drawing.from_x, event.clientY - drawing.from_y) > 8) clearTimeout(hold_still)
@@ -1056,7 +1059,8 @@ const studio = (() => {
       if (event.type === "pointerup" && event.timeStamp < taps.until) taps.many === 2 ? undo() : redo()
       taps = null
     }
-    if (early?.id === event.pointerId) early.ended = true
+    const waits = early_of(event.pointerId)
+    if (waits) waits.ended = true
     if (drawing?.id === event.pointerId) end()
   }
 
@@ -1225,7 +1229,8 @@ const studio = (() => {
   }
 
   function close() {
-    next_pen = early = null
+    next_pen = null
+    early = []
     opened = ready = false
     drawing = chosen = lifted = null
     grips.clear()
