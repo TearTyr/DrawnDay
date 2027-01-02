@@ -123,7 +123,7 @@ settings() {
 before=$(sums)
 adb shell rm -rf "/sdcard/Download/Drawnday*"
 settings 10-settings
-adb shell input tap 270 1445
+adb shell input tap 270 1430
 for i in $(seq 20); do sleep 2; words; if adb shell cat $home/diary.json | grep -q '"backup":"20'; then break; fi; named "SAVE|Save|Wait" || true; done
 adb exec-out screencap -p > screen/11-backup.png
 place=$(adb shell "find /sdcard/ -name 'Drawnday*.zip' 2>/dev/null" | tr -d '\r' | head -1)
@@ -145,7 +145,7 @@ adb shell "chown -R $owner $home; restorecon -R $home"
 adb shell am start -W -n $app/kravo.Screen > /dev/null
 sleep 4
 settings 12-empty
-adb shell input tap 610 1445
+adb shell input tap 270 1625
 file=${place##*/}
 for i in $(seq 20); do sleep 2; words; if adb shell cat $home/diary.json | grep -q lighthouse; then break; fi; named "${file//./\\.}|Show roots|Downloads|Wait" || true; done
 sleep 1

@@ -13,7 +13,7 @@ use "./days.kv"
 
 const SIDE = 24
 const NOW = {
-    view: "intro", motion: "cut", follow: "follow", over: none, first: true,
+    view: "intro", motion: "cut", follow: "fly", unfold: "", over: none, first: true,
     week: none, month: none,            # other times than the present ones
     sure: "",                           # what was touched once and asks for a second touch
     trouble: "", trouble_until: 0,
@@ -366,8 +366,9 @@ to go(view):
     order = {}
     for each i from 0 to length of VIEWS - 1: order[VIEWS[i]] = i end
     back_ = order.get(view, 0) < order.get(NOW.view, -1)
+    NOW.unfold = ""
     NOW.motion = ui.pick(back_, "cut_back", "cut")
-    NOW.follow = ui.pick(back_, "follow_back", "follow")
+    NOW.follow = ui.pick(back_, "fly_back", "fly")
     NOW.view = view
     NOW.arriving = true
     NOW.turn = none
@@ -904,7 +905,105 @@ to time_field(r):
     end)])
 end
 
+# The same without a page: short lines in groups, and each says how it is set now. What is rarely
+# changed opens below its line when that is touched.
+to airy_settings():
+    c = NOW.c
+    d = NOW.d
+    r = d.reminder
+    g = d.goal
+    group = when(name, kids):
+        return ui.div().pads(0, SIDE).children([ui.div().height(34).children([small(name, 13, c.now)])]).children(kids)
+    end
+    words = when(name, means):
+        return ui.div().grow().gap(2).children([small(name, 17), ui.pick(means is empty, none, quiet(means, 13.5))])
+    end
+    line = when(name, means, value, sign, action):
+        end_ = none
+        if value is not empty: end_ = small(value, 15, c.quiet) end
+        return ui.div().row().at_least(62).pads(10, 0).gap(12).items("middle").line_above(c.line).label(ui.pick(value is empty, name, "{name}: {value}")).on_press(action).children([
+            words(name, means), end_, icon(sign, 16, c.quiet, 1.4)
+        ])
+    end
+    opens = when(name, means, value):
+        on = NOW.unfold is name
+        n = line(name, means, value, ui.pick(on, "fold", "next"), unfolding(name))
+        return n.chosen(on)
+    end
+    flips = when(name, means, on, action):
+        color = ui.pick(on, c.now, c.quiet)
+        mark = ui.div().key("knob {name}").glide().absolute(ui.pick(on, 30, 6), 6).width(16).height(12).bg(color)
+        return ui.div().row().at_least(62).pads(10, 0).gap(16).items("middle").line_above(c.line).label(name).chosen(on).on_press(action).children([
+            words(name, means), bracketed(ui.div().width(52).height(24).children([mark]), color, 6)
+        ])
+    end
+    below = when(kids): return ui.div().gap(14).padding(2, 0, 20, 0).enter("rise").children(kids) end
+
+    unit = g.kind.slice(0, -1)
+    goal = [opens("Each day", "", many(g.many, unit))]
+    if NOW.unfold is "Each day":
+        by = ui.pick(g.kind is "minutes", 5, 1)
+        less = math.max(1, (math.ceil(g.many / by) - 1) * by)
+        more = math.min(600, (math.floor(g.many / by) + 1) * by)
+        set_to = when(sign, name, n): return bracketed(ui.div().width(52).height(52).label(name).off(n is g.many).on_press(when(): set_goal({many: n}) end).children([icon(sign, 20, c.ink).absolute(16, 16)]), c.quiet, 7) end
+        number = ui.div().grow().height(72).items("middle").justify("middle").children([loud("{g.many}", 60)]).label("How many: {g.many}").on_input("number", g.many, when(value):
+            n = 0
+            try: n = num(value) catch e: n = 0 end
+            if n is an int and n is at least 1 and n is at most 600: set_goal({many: n}) end
+        end)
+        goal.add(below([
+            choices("kind", [["drawings", "drawings"], ["minutes", "minutes"]], g.kind, when(kind): set_goal({kind: kind}) end),
+            ui.div().row().items("middle").children([set_to("less", "Fewer each day", less), number, set_to("plus", "More each day", more)])
+        ]))
+    end
+    goal.add(opens("Each week", "", ui.pick(g.days > 0, many(g.days, "day"), "No goal")))
+    if NOW.unfold is "Each week":
+        goal.add(below([
+            steps([1, 2, 3, 4, 5, 6, 7].map(when(n):
+                return ["{n}", "A drawing on {many(n, "day")} of the week", n is g.days, when(): set_goal({days: ui.pick(n is g.days, 0, n)}) end]
+            end), g.days),
+            quiet(ui.pick(g.days > 0, "On so many days of the week. Touch {g.days} again to have no goal.", "On how many days of the week do you want to draw?"))
+        ]))
+    end
+
+    reminding = [flips("Remind me to draw", "", r.on, when(): set_reminder({on: not r.on}) end)]
+    if r.on:
+        reminding.add(ui.div().row().items("middle").justify("between").padding(0, 0, 6, 0).children([time_field(r), plain("Send one now", when(): wish("try", {title: "Time to draw", words: "So a reminder looks."}) end, c.quiet)]))
+        reminding.add(ui.div().padding(4, 0, 16, 0).children([pieces([1, 2, 3, 4, 5, 6, 0].map(when(i):
+            return [WEEKDAYS[i].slice(0, 1), WEEKDAYS[i], r.days[i] is "1", when():
+                days_ = r.days.slice(0, i) + ui.pick(r.days[i] is "1", "0", "1") + r.days.slice(i + 1)
+                if "1" in days_: set_reminder({days: days_}) end
+            end]
+        end))]))
+        if not NOW.may_notify: reminding.add(quiet("Android does not let this app show notifications. Allow them in the phone's settings, under Apps.")) end
+    end
+
+    moves = d.phone.motion and not NOW.still
+    look_ = [flips("Motion graphics", ui.pick(NOW.still, "Off, because this phone asks for less movement", "The opening, moving pages and the slow ground"), moves, when():
+        if not NOW.still: remember({motion: not d.phone.motion}) end
+    end)]
+    if moves: look_.add(line("Play the opening", "", "", "next", play)) end
+    look_.add(flips("Show the cursor", "A ring as large as the brush, in the studio", d.phone.cursor, when(): remember({cursor: not d.phone.cursor}) end))
+
+    last = "Not yet"
+    if d.phone.backup is not empty: last = days.day_title(days.from_text(d.phone.backup)).split(", ")[-1] end
+    return ui.div().gap(26).padding(26, 0, 30, 0).children([
+        heading("Settings", math.min(64, (ui.SCREEN.wide - rail() - SIDE * 2) / ui.width_of("Settings", "loud", 1))),
+        group("Goal", goal), group("Reminder", reminding), group("Look and feel", look_),
+        group("Your drawings", [
+            line("Make a backup", "One file with everything. Keep it somewhere else too", last, "share", when(): wish("backup") end),
+            line("Restore", "Adds what is missing here, and removes nothing", "", "import", when(): wish("restore") end)
+        ]),
+        group("About", [
+            newer_line(),
+            ui.div().line_above(c.line).padding(14, 0, 0, 0).gap(4).children([quiet("Version {NOW.version}"), quiet("Everything stays on this phone.", 13.5)])
+        ])
+    ])
+end
+to unfolding(name): return when(): NOW.unfold = ui.pick(NOW.unfold is name, "", name) end end
+
 to settings_page():
+    if NOW.airy: return airy_settings() end
     d = NOW.d
     r = d.reminder
     amount = loud("{d.goal.many}", 132).label("How many: {d.goal.many}").on_input("number", d.goal.many, when(value):
@@ -930,17 +1029,6 @@ to settings_page():
         if not NOW.may_notify: reminding.add(quiet("Android does not let this app show notifications. Allow them in the phone's settings, under Apps.")) end
     end
     reminding.add(ui.div().items("start").children([plain("Send one now", when(): wish("try", {title: "Time to draw", words: "So a reminder looks."}) end)]))
-    moving = none
-    if NOW.airy:
-        moving = ui.div().gap(4).children([
-            switch("Motion graphics", d.phone.motion and not NOW.still, when():
-                if not NOW.still: remember({motion: not d.phone.motion}) end
-            end),
-            quiet(ui.pick(NOW.still, "Off, because this phone asks for less movement. You can change that in Android's settings, under Accessibility.",
-                ui.pick(d.phone.motion, "The opening, moving pages, and a ground that slowly drifts.", "Everything stands still and is there at once.")))
-        ])
-        if d.phone.motion and not NOW.still: moving.children([ui.div().items("start").children([plain("Play the opening", play)])]) end
-    end
     return section([
         ui.div().gap(0).children([title("Each day"), ui.div().row().gap(26).items("middle").children([amount.width(math.max(56, ui.natural(amount))), choices("kind", [["drawings", "drawings"], ["minutes", "minutes"]], d.goal.kind, when(kind): set_goal({kind: kind}) end)])]),
         ui.div().gap(10).children([title("Each week"), steps(each_week, d.goal.days), quiet(week_words)]),
@@ -948,7 +1036,6 @@ to settings_page():
         ui.div().gap(12).children(reminding),
         rule(),
         ui.div().gap(4).children([cursor_switch(), quiet("A ring around your finger or pen in the studio, as large as the brush.")]),
-        ui.pick(NOW.airy, rule(), none), moving,
         rule(),
         safe_keeping(),
         rule(),
@@ -1982,6 +2069,12 @@ end
 
 # --- the whole screen ---
 
+# What of a page moves by itself: what stands below each other, if it has no movement of its own.
+to page_parts(n):
+    while length of n.kids is 1: n = n.kids[0] end
+    return n.kids.filter(when(k): return not k.s.has("key") and not k.s.has("enter") and not k.s.has("glide") end)
+end
+
 to screen():
     c = NOW.c
     layers = []
@@ -1996,15 +2089,31 @@ to screen():
     else:
         diary_ = NOW.view is in ["month", "week", "best"]
         tabs = none
-        if diary_: tabs = ui.div().pads(8, SIDE).bg(c.ground).children([choices("diary", [["month", "Month"], ["week", "Week"], ["best", "Best"]], NOW.view, go)]) end
+        if diary_: tabs = ui.div().pads(8, SIDE).bg(ui.pick(NOW.airy, none, c.ground)).children([choices("diary", [["month", "Month"], ["week", "Week"], ["best", "Best"]], NOW.view, go)]).key("tabs") end
         make = {home: home_page, month: month_page, week: week_page, best: best_page, settings: settings_page}[NOW.view]
         laid = make()
         if NOW.view is not "home" and ui.SCREEN.wide - rail() > page_wide(): laid = ui.div().items("middle").children([laid.width(page_wide())]) end
         laid_ = ui.div().grow().scroll("y").key("scroll {NOW.view}").children([laid])
-        page = ui.div().grow().bg(c.ground).key("page {NOW.view}").children(NOW.behind).children([
-            laid_
-        ])
-        if NOW.airy and NOW.arriving and not NOW.first: laid_.enter(NOW.follow) end
+        page = ui.div().grow().key("page {NOW.view}")
+        # Without a page of the browser, the ground goes as far as the glass, also below Android's
+        # bars: then KGP knows that nothing under it is seen, and what is above the page comes with it.
+        if NOW.airy and rail() is 0: page.children([ui.div().absolute(-500, -500, -500, -500).bg(c.ground)]) else: page.bg(c.ground) end
+        page.children(NOW.behind)
+        if NOW.airy:
+            page.children([tabs])
+            tabs = none
+        end
+        page.children([laid_])
+        if NOW.airy:
+            # Each part of a page has a name of its own, so that it can come by itself.
+            i = 0
+            for each part in page_parts(laid):
+                part.key("part {NOW.view} {i}")
+                if NOW.arriving and not NOW.first: part.enter(NOW.follow, 50 + i * look.AFTER) end
+                i += 1
+            end
+            if NOW.arriving and not NOW.first: laid_.enter("near") end
+        end
         if NOW.arriving and not (NOW.airy and NOW.first): page.enter(NOW.motion) end
         NOW.arriving = false
         place = NOW.view
@@ -2026,6 +2135,8 @@ to screen():
             ])
         end
         nav = ui.div().bg(c.ground).key("nav")
+        # Without a page this is the color of the screen anyway, and the page before is seen below.
+        below_ = ui.pick(NOW.airy, none, c.ground)
         if NOW.airy and NOW.first: nav.enter("lift") end
         if rail() is 0: nav.row().pads(0, 12).line_above(c.line) end
         nav.children([
@@ -2033,7 +2144,7 @@ to screen():
             tab("month", "Diary", "diary", when(): go("month") end), tab("settings", "Settings", "settings", when(): go("settings") end)
         ])
         if rail() > 0:
-            layers.add(ui.div().cover().bg(c.ground).row().children([
+            layers.add(ui.div().cover().bg(below_).row().children([
                 nav.width(rail()).pads(12, 0),
                 hairline(c.line).width(1),
                 ui.div().grow().children([tabs, page])
@@ -2042,7 +2153,7 @@ to screen():
         end
         news = none
         if NOW.view is "home" and newer_line() is not none: news = ui.div().pads(0, SIDE).line_above(c.line).children([newer_line()]) end
-        if rail() is 0: layers.add(ui.div().cover().bg(c.ground).children([tabs, page, news, nav])) end
+        if rail() is 0: layers.add(ui.div().cover().bg(below_).children([tabs, page, news, nav])) end
         NOW.first = false
     end
     if NOW.trouble is not empty:
@@ -2246,7 +2357,8 @@ to answer(q):
     end
     page = screen()
     if q.has("edges"):
-        page = ui.div().children([ui.div().cover().bg(NOW.c.ground), page.absolute(edges[0], edges[1]).width(ui.SCREEN.wide).height(ui.SCREEN.high)])
+        # Without a page the screen has this color by itself, and the page before must be seen below.
+        page = ui.div().children([ui.div().cover().bg(ui.pick(NOW.airy, none, NOW.c.ground)), page.absolute(edges[0], edges[1]).width(ui.SCREEN.wide).height(ui.SCREEN.high)])
     end
     ui.SCREEN.wide = q.wide
     ui.SCREEN.high = q.high
@@ -2521,6 +2633,27 @@ test "while a backup is written, nothing else happens":
     told("busy", {words: "Writing the backup", part: 0.5})
     f = told("trouble", {words: "No room"})
     assert "No room" in spoken(f) and not ("50%" in spoken(f))
+end
+
+test "without a page, a setting says how it is, and opens where it is touched":
+    fs.write("diary.json", json.stringify({goal: {kind: "drawings", many: 2, days: 0}, drawings: [], phone: {welcomed: true}}))
+    NOW.d = none
+    told("start", {opened: "", airy: true})
+    f = told("press", {id: "Settings", airy: true})
+    assert "Each day: 2 drawings" in spoken(f) and "Each week: No goal" in spoken(f) and not ("Fewer each day" in spoken(f))
+    told("press", {id: "Each day: 2 drawings", airy: true})
+    f = told("press", {id: "More each day", airy: true})
+    assert NOW.d.goal.many is 3 and "Each day: 3 drawings" in spoken(f)
+    told("press", {id: "minutes", airy: true})
+    told("press", {id: "More each day", airy: true})
+    assert NOW.d.goal.kind is "minutes" and NOW.d.goal.many is 5
+    f = told("press", {id: "Each week: No goal", airy: true})
+    assert not ("Fewer each day" in spoken(f))
+    f = told("press", {id: "A drawing on 4 days of the week", airy: true})
+    assert NOW.d.goal.days is 4 and "Each week: 4 days" in spoken(f)
+    # Another page, and everything is shut again.
+    told("press", {id: "Home", airy: true})
+    assert NOW.unfold is ""
 end
 
 test "the opening plays once a day, and only for who wants movement":

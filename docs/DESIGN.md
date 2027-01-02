@@ -43,7 +43,7 @@ checks that words can be read on what lies below them (WCAG: 4.5 to 1, and 7 to 
 | Month, week | The split month or the split days, arrows beside it; each day with a drawing shows a cut of it |
 | Best | "BEST" on paper, the best drawing so far, then all rounds |
 | One drawing | The whole picture, the split date, five steps for how much you like it (read aloud as "stars"), words |
-| Settings | The goal as a very large number, the week as rising steps, and the backup |
+| Settings | The goal as a very large number, the week as rising steps, and the backup. Without a page (`native/`): five short groups, each line says how it is set, and what is rarely changed opens where it is touched |
 | Studio | The sheet has the whole screen. Thin symbols float over it, one small bar holds the tools, and cards open from their symbols. All of it fades while a finger draws |
 
 ## The new look (`native/`)
@@ -95,6 +95,7 @@ They go when Kravo can open a surface on Android by itself (package K4 of the KG
 |---|---|
 | The first start of a day | The name comes up, the stroke is drawn, and the first page cuts over it. A touch skips it |
 | Another page | Two blades, red and wine, run ahead of it along the cut; then the slab slides in behind its word |
+| Another page, without a page of the browser (`native/`) | A camera: the page before goes back, aside and darker, and is seen between four blades of different width; the new one comes from closer up, and its parts one after the other, a little too far and back |
 | A drawing is opened | It grows out of the place that was touched, and the slab cuts through the date |
 | Another month or week | Only the days turn, from their side, without blades |
 | Something else is chosen | The mark glides there: tabs, navigation, tools, switches |

@@ -62,11 +62,18 @@ const MOTIONS = {
 # The same without a page (native/main.kv), where a picture comes at every step of the screen: all
 # is shorter, leaves at once and lands softly. Forward takes a little longer than back.
 const QUICK = [0.22, 0.55, 0.06, 1]
+const SWING = [0.5, 0, 0.1, 1]           # gathers speed, and lands softly
+const OVER = [0.2, 0.9, 0.3, 1.05]       # a little further than it has to
+const BEFORE_IT = [[COLORS.now[0], 20], [none, 34], [COLORS.now[0], 38], [none, 52], ["#7a4356", 70], [none, 78], ["#f4e8ea", 80]]
+const AFTER = 26         # between one part of a page and the next one
 const NEXT = {
-    cut: {cut: 1, ms: 340, curve: QUICK, blades: [[COLORS.now[0], 14], ["#7a4356", 24]]},
-    cut_back: {cut: -1, ms: 280, curve: QUICK, blades: [[COLORS.now[0], 12], ["#7a4356", 20]]},
-    # What is on a page comes a little after its edge, so that the page has a depth.
-    follow: {x: 46, ms: 340, curve: QUICK}, follow_back: {x: -46, ms: 300, curve: QUICK},
+    # The camera goes with it: the page before is pushed back and aside, and through the gap between
+    # the blades it is seen once more.
+    cut: {cut: 1, ms: 440, curve: SWING, blades: BEFORE_IT, push: {x: -0.22, zoom: 0.9, dim: 0.5}},
+    cut_back: {cut: -1, ms: 380, curve: SWING, blades: BEFORE_IT, push: {x: 0.22, zoom: 0.9, dim: 0.5}},
+    # What is on a page comes by itself, one thing after the other, goes a little too far and back.
+    fly: {x: 190, ms: 460, curve: OVER}, fly_back: {x: -190, ms: 400, curve: OVER},
+    near: {zoom: 1.14, ms: 520, curve: QUICK},
     turn: {cut: 1, ms: 260, curve: QUICK}, turn_back: {cut: -1, ms: 260, curve: QUICK},
     glide: {ms: 240, curve: QUICK},
     fade: {opacity: 0, under: true, ms: 200, curve: CURVES.settle},

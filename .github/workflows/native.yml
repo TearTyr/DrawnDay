@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 env:
-  KRAVO: 193e47abc4476f879a4e846dbd3a2382a850be01
-  KGP: 3a6a28cf2de62b6b1c5b2711a04953414936cd0fd36f0c21fc3f6977006bda9b
+  KRAVO: 5405e122ca89a9522b61fae830e1ce40be3a504b
+  KGP: 4b0c362ca299de4a494ea6e2dc95be5d4665b6998355cad779f3d01dee5bbbc3
 
 jobs:
   native:
