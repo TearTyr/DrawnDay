@@ -17,6 +17,10 @@ running() {
 }
 memory_of() { local sum=0 p; for p in $(running "$1"); do sum=$((sum + $(adb shell cat /proc/"$p"/smaps_rollup | awk '/^Pss:/ {print $2}'))); done; echo $((sum / 1024)); }
 worked() { local sum=0 p; for p in $(running "$1"); do sum=$((sum + $(adb shell cat /proc/"$p"/stat | sed 's/.*) //' | awk '{print $12 + $13}'))); done; echo $sum; }
+# Each thread: its number, its work and that of the system for it, its name.
+threads() {
+  for p in $(running "$1"); do adb shell "cat /proc/$p/task/*/stat" | tr -d '\r' | sed 's/^\([0-9]*\) (\(.*\)) /\1 \2|/' | awk -F'|' '{split($1, n, " "); name = $1; sub(/^[0-9]* /, "", name); gsub(/ /, "_", name); split($2, v, " "); print n[1], v[12], v[13], name}'; done
+}
 # How many thousandths of a second until the newest drawing of the diary, green or blue, is on the screen.
 until_seen() {
   local begun=$(date +%s%3N)
@@ -36,8 +40,8 @@ PY
   echo never
   echo "The drawing of $1 was never on the screen" >&2
 }
-echo "| | until the drawing is seen, ms (five times) | memory, MB | work in 20 still seconds, ms | size of the APK, KB |"
-echo "|---|---|---|---|---|"
+echo "| | until the drawing is seen, ms (five times) | memory, MB | work in 20 still seconds, ms | and in 10 later, ms | size of the APK, KB |"
+echo "|---|---|---|---|---|---|"
 for app in app.drawnday app.drawnday.next; do
   starts=
   for _ in 1 2 3 4 5; do
@@ -48,10 +52,14 @@ for app in app.drawnday app.drawnday.next; do
   memory=$(memory_of $app)
   # What was counted, to see that nothing is missing.
   for p in $(running $app); do adb shell "echo counted $app: \$(ps -o NAME= -p $p) \$(grep ^Pss: /proc/$p/smaps_rollup)" | tr -d '\r' >&2; done
-  before=$(worked $app); sleep 20; after=$(worked $app)
+  threads $app > screen/threads-0.txt; before=$(worked $app); sleep 20; after=$(worked $app); threads $app > screen/threads-1.txt
+  # Which threads did it, in hundredths of a second, for the log only.
+  join -j 1 <(sort screen/threads-0.txt) <(sort screen/threads-1.txt) | awk -v a=$app '$5 + $6 > $2 + $3 {print "worked", a, $4, "itself", $5 - $2, "for it", $6 - $3}' >&2
+  # The ground of the one without a page comes to rest when nobody touches it for a while.
+  sleep 6; rest=$(worked $app); sleep 10; rested=$(worked $app)
   adb exec-out screencap -p > "screen/cost-$app.png"
   file=next.apk; [ $app = app.drawnday ] && file=$1
-  echo "| $app |$starts | $memory | $(((after - before) * 10)) | $(($(stat -c %s "$file") / 1024)) |"
+  echo "| $app |$starts | $memory | $(((after - before) * 10)) | $(((rested - rest) * 10)) | $(($(stat -c %s "$file") / 1024)) |"
   adb shell am force-stop $app
 done
-rm -f screen/now.raw
+rm -f screen/now.raw screen/threads-*.txt
