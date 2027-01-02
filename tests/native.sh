@@ -162,6 +162,7 @@ begin_with() {
   adb push begin.json $home/diary.json > /dev/null
   adb shell "chown $owner $home/diary.json; restorecon $home/diary.json"
 }
+adb pull $home/diary.json kept.json > /dev/null
 begin_with '"motion":true'
 adb shell "am start -n $app/kravo.Screen > /dev/null; for i in 1 2 3 4 5 6 7 8 9; do screencap -p /data/local/tmp/o\$i.png; done"
 for i in 1 2 3 4 5 6 7 8 9; do adb exec-out cat /data/local/tmp/o$i.png > screen/14-opening$i.png; done
@@ -183,6 +184,10 @@ done
 adb exec-out screencap -p > screen/16-still.png
 rm -f screen/next.raw
 [ -n "$still" ] || fail "Something moves although motion graphics are off"
+# The diary with the drawings again, for cost.sh.
+adb shell am force-stop $app
+adb push kept.json $home/diary.json > /dev/null
+adb shell "chown $owner $home/diary.json; restorecon $home/diary.json"
 
 if adb logcat -d -v brief | grep -E "AndroidRuntime.*Process: app\.drawnday|the surface cannot|E/kravo"; then exit 1; fi
 rm -f screen/now.raw

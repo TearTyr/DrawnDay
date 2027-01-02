@@ -34,6 +34,7 @@ PY
     then echo $(($(date +%s%3N) - begun)); return 0; fi
   done
   echo never
+  echo "The drawing of $1 was never on the screen" >&2
 }
 echo "| | until the drawing is seen, ms (five times) | memory, MB | work in 20 still seconds, ms | size of the APK, KB |"
 echo "|---|---|---|---|---|"
